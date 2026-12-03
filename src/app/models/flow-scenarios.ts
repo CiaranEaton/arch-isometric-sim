@@ -188,6 +188,38 @@ const appendChip = (steps: FlowStep[], chip: FlowChip): void => {
   last.chips = [...(last.chips ?? []), chip];
 };
 
+const requestRoute = (ctx: FlowContext, from: string, to: string, label: string, baseMs = 40): Hop[] => {
+  const relays = ['cdn', 'edge', 'load_balancer'].filter(key => ctx.nodes.has(key));
+  const path = [from, ...relays, to];
+  return path.slice(1).map((next, index) => ({
+    from: path[index],
+    to: next,
+    kind: 'request',
+    label: index === 0 ? label : `forward · ${label}`,
+    ms: relays.length ? 8 : baseMs,
+    note: relays.length
+      ? `${ctx.nodes.get(path[index])?.label} deriva la petición a ${ctx.nodes.get(next)?.label}.`
+      : 'El frontend pide datos con el JWT de la sesión.',
+    phase: 'server'
+  }));
+};
+
+const responseRoute = (ctx: FlowContext, from: string, to: string, label: string): Hop[] => {
+  const relays = ['load_balancer', 'edge', 'cdn'].filter(key => ctx.nodes.has(key));
+  const path = [from, ...relays, to];
+  return path.slice(1).map((next, index) => ({
+    from: path[index],
+    to: next,
+    kind: 'response',
+    label: index === 0 ? label : `response · ${label}`,
+    ms: relays.length ? 7 : 38,
+    note: relays.length
+      ? `${ctx.nodes.get(path[index])?.label} entrega la respuesta a ${ctx.nodes.get(next)?.label}.`
+      : 'El frontend pinta la lista con los datos recibidos.',
+    phase: 'server'
+  }));
+};
+
 /* ───────────────────────── First load ───────────────────────── */
 
 function firstLoadSteps(ctx: FlowContext): FlowStep[] {
@@ -618,6 +650,9 @@ function loginSteps(ctx: FlowContext): FlowStep[] {
   const gateway = ctx.nodes.get('gateway');
   const backend = ctx.nodes.get('backend');
   const database = ctx.nodes.get('database');
+  const cache = ctx.nodes.get('cache');
+  const sessions = ctx.nodes.get('sessions');
+  const objects = ctx.nodes.get('objects');
   const originKey = frontend?.key ?? 'user';
   const steps: FlowStep[] = [];
 
@@ -753,6 +788,58 @@ function loginSteps(ctx: FlowContext): FlowStep[] {
   }
 
   if (database) {
+    if (sessions && backend) {
+      steps.push(
+        step('session-check', 'Consultar sesión compartida', 'La API valida el estado de sesión compartido entre réplicas.', [
+          {
+            from: 'backend',
+            to: 'sessions',
+            kind: 'query',
+            label: 'GET session · user:42',
+            ms: 4,
+            note: `La API consulta ${sessions.label} para recuperar el estado compartido.`,
+            phase: 'auth'
+          },
+          {
+            from: 'sessions',
+            to: 'backend',
+            kind: 'response',
+            label: 'sesión válida · TTL 30 min',
+            ms: 3,
+            note: 'El estado de sesión vuelve a la instancia que atiende la petición.',
+            phase: 'auth'
+          }
+        ])
+      );
+    }
+
+    if (cache && backend) {
+      steps.push(
+        step('data-cache-check', 'Buscar en caché', `${cache.label} comprueba si ya tiene el resultado.`, [
+          {
+            from: 'backend',
+            to: 'cache',
+            kind: 'query',
+            label: 'GET products:page:1',
+            ms: 3,
+            note: 'La API consulta primero el dato caliente antes de ir a la base.',
+            phase: 'server'
+          },
+          {
+            from: 'cache',
+            to: 'backend',
+            kind: 'response',
+            label: 'MISS · consultar origen',
+            ms: 2,
+            note: cache.label.includes('Bloom')
+              ? 'El filtro indica que el dato podría existir; se confirma consultando el origen.'
+              : 'No hay una copia vigente; la API continúa hacia la base.',
+            phase: 'server'
+          }
+        ])
+      );
+    }
+
     steps.push(
       step('data-query', 'Consulta a la base', 'El backend consulta los productos.', [
         {
@@ -772,6 +859,47 @@ function loginSteps(ctx: FlowContext): FlowStep[] {
           ms: 9,
           note: 'La base devuelve las filas pedidas.',
           phase: 'server'
+        }
+      ])
+    );
+  }
+
+  if (cache && backend) {
+    steps.push(
+      step('data-cache-fill', 'Actualizar caché', 'La respuesta de la base queda lista para la siguiente petición.', [
+        {
+          from: 'backend',
+          to: 'cache',
+          kind: 'response',
+          label: 'SET products:page:1 · TTL 60 s',
+          ms: 3,
+          note: 'La API guarda el resultado con una expiración corta.',
+          phase: 'server'
+        }
+      ])
+    );
+  }
+
+  if (objects && backend) {
+    steps.push(
+      step('data-object', 'Leer archivo de objetos', 'La API recupera un archivo asociado al registro.', [
+        {
+          from: 'backend',
+          to: 'objects',
+          kind: 'request',
+          label: 'GET /media/product-42',
+          ms: 12,
+          note: `${objects.label} sirve el archivo por fuera de la base transaccional.`,
+          phase: 'server'
+        },
+        {
+          from: 'objects',
+          to: 'backend',
+          kind: 'download',
+          label: 'imagen · 240 KB',
+          ms: 22,
+          note: 'El archivo llega separado de los datos estructurados.',
+          phase: 'download'
         }
       ])
     );
@@ -816,6 +944,16 @@ function loginSteps(ctx: FlowContext): FlowStep[] {
     );
   }
 
+  const dataRequest = steps.find(current => current.id === 'data-request' && current.hops[0]?.to === 'backend');
+  if (dataRequest && (ctx.nodes.has('cdn') || ctx.nodes.has('edge') || ctx.nodes.has('load_balancer'))) {
+    dataRequest.hops = requestRoute(ctx, originKey, 'backend', dataRequest.hops[0].label);
+  }
+
+  const dataResponse = steps.find(current => current.id === 'data-response' && current.hops[0]?.from === 'backend');
+  if (dataResponse && (ctx.nodes.has('cdn') || ctx.nodes.has('edge') || ctx.nodes.has('load_balancer'))) {
+    dataResponse.hops = responseRoute(ctx, 'backend', originKey, dataResponse.hops[0].label);
+  }
+
   appendChip(steps, { node: originKey, text: `datos listos · ${sumMs(steps)} ms` });
   return steps;
 }
@@ -846,6 +984,16 @@ export function buildFlowModel(input: FlowInput): FlowModel {
   const authId = pick('auth');
   const backendId = pick('backend');
   const databaseId = pick('database');
+  const activeOption = (category: StepCategory, disabledId: string): string => {
+    const optionId = pick(category);
+    return optionId === disabledId ? '' : optionId;
+  };
+  const cacheId = activeOption('cache', 'no_cache');
+  const edgeId = activeOption('edge', 'no_edge_compute');
+  const cdnId = activeOption('cdn', 'no_cdn');
+  const loadBalancerId = activeOption('load_balancer', 'no_load_balancer');
+  const sessionId = activeOption('session_storage', 'no_shared_sessions');
+  const objectId = activeOption('object_storage', 'no_object_storage');
   const hostingZone = hostingId ? zoneOf(hostingId) : undefined;
 
   const nodes: FlowNode[] = [{ key: 'user', role: 'user', label: 'Usuario' }];
@@ -861,6 +1009,12 @@ export function buildFlowModel(input: FlowInput): FlowModel {
       zone: hostingZone,
       label: labelOf(hostingId)
     });
+  }
+  if (edgeId) {
+    nodes.push({ key: 'edge', role: 'edge', optionId: edgeId, zone: zoneOf(edgeId), label: labelOf(edgeId) });
+  }
+  if (cdnId) {
+    nodes.push({ key: 'cdn', role: 'cdn', optionId: cdnId, zone: zoneOf(cdnId), label: labelOf(cdnId) });
   }
   if (frontendId) {
     nodes.push({
@@ -901,6 +1055,18 @@ export function buildFlowModel(input: FlowInput): FlowModel {
       zone: zoneOf(databaseId),
       label: labelOf(databaseId)
     });
+  }
+  if (cacheId) {
+    nodes.push({ key: 'cache', role: 'cache', optionId: cacheId, zone: zoneOf(cacheId), label: labelOf(cacheId) });
+  }
+  if (loadBalancerId) {
+    nodes.push({ key: 'load_balancer', role: 'load_balancer', optionId: loadBalancerId, zone: hostingZone, label: labelOf(loadBalancerId) });
+  }
+  if (sessionId) {
+    nodes.push({ key: 'sessions', role: 'sessions', optionId: sessionId, zone: zoneOf(sessionId), label: labelOf(sessionId) });
+  }
+  if (objectId) {
+    nodes.push({ key: 'objects', role: 'objects', optionId: objectId, zone: zoneOf(objectId), label: labelOf(objectId) });
   }
 
   const ctx: FlowContext = {

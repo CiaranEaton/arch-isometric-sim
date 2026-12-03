@@ -1,6 +1,6 @@
 import {
   AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, NgZone,
-  OnDestroy, ViewEncapsulation, computed, effect, inject, viewChild
+  OnDestroy, ViewEncapsulation, computed, effect, inject, signal, viewChild
 } from '@angular/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -20,12 +20,10 @@ import { PieceModel, buildPiece, modelKindFor } from './piece-models';
 const FRUSTUM = 12;
 const OFFSET_ISO = new THREE.Vector3(15, 15, 15); 
 const NODE_BASE_Y = 0.95;
-const SPACING_X = 5.4;
-const SPACING_Z = 4.4;
-const PLATFORM_MARGIN = 6.0;
-const PILL_H = 34;
+const PLATFORM_MARGIN = 2.8;
+const PILL_H = 28;
 const INSET_CHECK_EVERY = 15;
-const COLUMN_ORDER: LayerId[] = ['client', 'frontend', 'auth', 'backend', 'data'];
+const COLUMN_ORDER: LayerId[] = ['client', 'edge', 'frontend', 'auth', 'backend', 'data'];
 
 const LAYER_LABEL: Record<string, string> = {
   ...Object.fromEntries(LAYERS.map(l => [l.id, l.label])), workspace: 'Estructura'
@@ -38,10 +36,16 @@ const SLOT_BY_FLOW_ROLE: Record<string, string> = {
   user: 'client',
   dns: 'domain',
   hosting: 'devops',
+  edge: 'edge',
+  cdn: 'cdn',
   frontend: 'frontend',
   auth: 'auth',
   backend: 'backend',
-  database: 'database'
+  database: 'database',
+  cache: 'cache',
+  load_balancer: 'load_balancer',
+  sessions: 'session_storage',
+  objects: 'object_storage'
 };
 
 interface ViewState { step: number; built: boolean; routeId: ProjectTypeId; steps: WizardStep[]; selection: ArchitectureSelection; selectedId: string; }
@@ -65,16 +69,16 @@ const clamp = (v: number, min: number, max: number): number => Math.min(max, Mat
       .sb3d-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
       .sb3d-pill {
         position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.45rem;
-        height: 34px; padding: 0 0.8rem 0 0.5rem; white-space: nowrap; opacity: 0;
+        height: 28px; padding: 0 0.55rem 0 0.4rem; white-space: nowrap; opacity: 0;
         color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif;
         background: rgba(15, 23, 42, 0.85); border: 1px solid color-mix(in srgb, var(--layer) 70%, transparent);
         border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.5), 0 0 16px color-mix(in srgb, var(--layer) 28%, transparent);
         will-change: transform, opacity; transition: opacity 0.2s;
       }
-      .sb3d-pill-icon { width: 18px; height: 18px; object-fit: contain; }
-      .sb3d-pill-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 170px; }
-      .sb3d-pill-text strong { overflow: hidden; font-size: 12px; font-weight: 650; line-height: 1.1; text-overflow: ellipsis; }
-      .sb3d-pill-text small { font-size: 10px; line-height: 1.1; color: var(--layer); }
+      .sb3d-pill-icon { width: 14px; height: 14px; object-fit: contain; }
+      .sb3d-pill-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 140px; }
+      .sb3d-pill-text strong { overflow: hidden; font-size: 10px; font-weight: 650; line-height: 1.1; text-overflow: ellipsis; }
+      .sb3d-pill-text small { font-size: 9px; line-height: 1.1; color: var(--layer); }
       .sb3d-pill.is-ghost { background: rgba(15, 23, 42, 0.4); border-style: dashed; box-shadow: none; color: #64748b; }
       .sb3d-pill.is-preview { box-shadow: 0 0 0 1px var(--layer), 0 0 20px color-mix(in srgb, var(--layer) 40%, transparent); }
       .sb3d-tip { position: absolute; left: 0; top: 0; opacity: 0; padding: 4px 10px; white-space: nowrap; font-size: 12px; color: #e2e8f0; background: rgba(15, 23, 42, 0.95); border: 1px solid; border-radius: 8px; transition: opacity 0.12s; }
@@ -95,6 +99,7 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   private readonly ngZone = inject(NgZone);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly labelsHost = viewChild.required<ElementRef<HTMLElement>>('labelsHost');
+  readonly cameraFollow = signal(true);
 
   private readonly viewState = computed<ViewState>(() => ({
     step: this.state.step(), built: this.state.isBuilt(), routeId: this.state.routeId(),
@@ -147,6 +152,8 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   private readonly tmpOffset = new THREE.Vector3();
   
   private focusTarget: THREE.Vector3 | null = null;
+  private focusZoom = 1.5;
+  private lastFollowKey = '';
   private lastSelected: string | null = null;
 
   private measuredInsets: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -166,9 +173,11 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       if (selected !== this.lastSelected) {
         this.lastSelected = selected;
         if (selected) {
+          this.cameraFollow.set(false);
           const slot = this.slots.find(s => s.key === selected);
           if (slot) {
             this.focusTarget = slot.position.clone();
+            this.focusZoom = 1.5;
             this.autoFit = false;
           }
         } else {
@@ -264,7 +273,12 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     this.controls.maxPolarAngle = Math.PI / 2.15;
     this.controls.enabled = false;
     this.controls.target.set(0, 0, 0);
-    this.controls.addEventListener('start', () => { this.autoFit = false; this.autoAngle = false; this.focusTarget = null; });
+    this.controls.addEventListener('start', () => {
+      this.cameraFollow.set(false);
+      this.autoFit = false;
+      this.autoAngle = false;
+      this.focusTarget = null;
+    });
     this.camera.lookAt(this.controls.target);
     this.controls.update();
 
@@ -332,25 +346,48 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
 
   private computeSlotDefs(steps: WizardStep[]): SlotDef[] {
     const body = steps.slice(1);
-    const columns = COLUMN_ORDER.filter(l => l === 'client' || body.some(s => s.layer === l));
-    const colX = (layer: LayerId): number => (columns.indexOf(layer) - (columns.length - 1) / 2) * SPACING_X;
-
-    const defs: SlotDef[] = [{ key: 'client', layer: 'client', x: colX('client'), z: 0 }];
+    const defs: SlotDef[] = [{ key: 'client', layer: 'client', x: -12, z: 2.5 }];
     const stacked = new Map<LayerId, number>();
 
     body.forEach(step => {
       if (step.layer === 'infra' || step.layer === 'workspace') return;
       const n = stacked.get(step.layer) ?? 0;
       stacked.set(step.layer, n + 1);
-      defs.push({ key: step.category, layer: step.layer, x: colX(step.layer), z: -n * SPACING_Z });
+
+      const xByLayer: Record<LayerId, number> = {
+        client: -10,
+        edge: -6.6,
+        frontend: -3.2,
+        auth: 0.2,
+        backend: 3.6,
+        data: 7,
+        infra: 0,
+        workspace: -10
+      };
+      const zByLayer: Record<LayerId, number> = {
+        client: 2,
+        edge: 1.7 - n * 2.5,
+        frontend: -n * 2.2,
+        auth: -1.6 - n * 2.2,
+        backend: n * 0.3,
+        data: 3.2 - n * 2.7,
+        infra: 6,
+        workspace: -4
+      };
+      defs.push({ key: step.category, layer: step.layer, x: xByLayer[step.layer], z: zByLayer[step.layer] });
     });
 
     const infra = body.filter(s => s.layer === 'infra');
     infra.forEach((step, i) =>
-      defs.push({ key: step.category, layer: 'infra', x: (i - (infra.length - 1) / 2) * SPACING_X, z: SPACING_Z * 1.3 })
+      defs.push({
+        key: step.category,
+        layer: 'infra',
+        x: -7.2 + i * 2.8,
+        z: 6.2 + (i % 2) * 0.55
+      })
     );
 
-    body.filter(s => s.layer === 'workspace').forEach(step => defs.push({ key: step.category, layer: 'workspace', x: colX('client'), z: -SPACING_Z }));
+    body.filter(s => s.layer === 'workspace').forEach(step => defs.push({ key: step.category, layer: 'workspace', x: -10, z: -4 }));
 
     return defs;
   }
@@ -367,7 +404,7 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       const position = new THREE.Vector3(def.x, 0, def.z);
       const color = LAYERS.find(l => l.id === def.layer)?.color ?? 0x34d399;
 
-      const padGeometry = new THREE.RingGeometry(1.15, 1.45, 64);
+      const padGeometry = new THREE.RingGeometry(0.85, 1.08, 64);
       const padMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
@@ -385,7 +422,7 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     }
 
     box.min.set(box.min.x - PLATFORM_MARGIN, 0, box.min.z - PLATFORM_MARGIN);
-    box.max.set(box.max.x + PLATFORM_MARGIN, NODE_BASE_Y + 3.4, box.max.z + PLATFORM_MARGIN);
+    box.max.set(box.max.x + PLATFORM_MARGIN, PIECE_Y + 4.5 + 2.4, box.max.z + PLATFORM_MARGIN);
     this.fitBox.copy(box);
 
     this.buildPlatform();
@@ -415,7 +452,9 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   }
 
   private applyState(s: ViewState): void {
+    const enteringBuilt = s.built && !this.built;
     this.built = s.built;
+    if (enteringBuilt) this.cameraFollow.set(true);
     this.controls.enabled = s.built;
     if (!this.focusTarget) {
       this.autoFit = true;
@@ -467,6 +506,7 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
         categories: s.steps.slice(1).map(step => step.category)
       });
       this.player.load(model);
+      this.lastFollowKey = '';
       this.flowLayer.setTopology(this.flowNodes(model), this.flowEdges(model));
     }
     this.flowVisible = true;
@@ -596,18 +636,17 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     const option = OPTION_CATALOG[optionId];
     const color = LAYERS.find(l => l.id === slot.layer)?.color ?? 0x34d399;
     const piece: PieceModel = buildPiece(modelKindFor(slot.key, optionId), color, option?.iconUrl);
+    piece.group.scale.setScalar(0.64);
 
     piece.group.traverse((child) => {
       if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
         const oldMat = child.material;
-        child.material = new THREE.MeshPhysicalMaterial({
+        child.material = new THREE.MeshStandardMaterial({
           color: oldMat.color,
           emissive: oldMat.color,
-          emissiveIntensity: 0.2,
-          metalness: 0.6,
-          roughness: 0.3,
-          clearcoat: 0.5,
-          clearcoatRoughness: 0.2,
+          emissiveIntensity: 0.12,
+          metalness: 0.04,
+          roughness: 0.62,
           transparent: true,
           opacity: 0.95
         });
@@ -810,6 +849,13 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     if (!this.flowVisible) return;
 
     this.player.tick(dt);
+    const followKey = `${this.player.scenarioId()}|${this.player.hopIndex()}`;
+    if (this.cameraFollow() && followKey !== this.lastFollowKey) {
+      this.lastFollowKey = followKey;
+      const activeHop = this.player.currentHop();
+      if (activeHop) this.focusHop(activeHop.from, activeHop.to);
+    }
+
     const hop = this.player.currentHop();
     this.flowDim = !!hop;
     this.flowRoles.clear();
@@ -842,12 +888,12 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       this.tmp.copy(this.focusTarget).sub(this.controls.target).multiplyScalar(k);
       this.controls.target.add(this.tmp);
       
-      this.camera.zoom += (1.5 - this.camera.zoom) * k;
+      this.camera.zoom += (this.focusZoom - this.camera.zoom) * k;
       
       this.shift.x += (ins.left + freeW / 2 - this.width / 2 - this.shift.x) * k;
       this.shift.y += (ins.top + freeH / 2 - this.height / 2 - this.shift.y) * k;
       
-      if (this.controls.target.distanceTo(this.focusTarget) < 0.1) {
+      if (this.controls.target.distanceTo(this.focusTarget) < 0.1 && Math.abs(this.camera.zoom - this.focusZoom) < 0.01) {
         this.focusTarget = null;
         this.autoFit = false;
       }
@@ -893,6 +939,34 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
 
     this.controls.update();
     this.camera.setViewOffset(this.width, this.height, -this.shift.x, -this.shift.y, this.width, this.height);
+  }
+
+  followCurrentHop(): void {
+    this.cameraFollow.set(true);
+    this.autoFit = false;
+    this.autoAngle = false;
+    this.lastFollowKey = `${this.player.scenarioId()}|${this.player.hopIndex()}`;
+    const hop = this.player.currentHop();
+    if (hop) this.focusHop(hop.from, hop.to);
+  }
+
+  resetCamera(): void {
+    this.cameraFollow.set(false);
+    this.focusTarget = null;
+    this.autoFit = true;
+    this.autoAngle = true;
+    this.shift.set(0, 0);
+  }
+
+  private focusHop(from: string, to: string): void {
+    const start = this.rolePosition(from);
+    const end = this.rolePosition(to);
+    if (!start || !end) return;
+
+    const distance = start.distanceTo(end);
+    this.focusTarget = start.add(end).multiplyScalar(0.5);
+    this.focusZoom = clamp(11 / (distance + 4), 0.72, 1.8);
+    this.autoFit = false;
   }
 
   private updateSlots(t: number): void {

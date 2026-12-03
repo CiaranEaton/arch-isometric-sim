@@ -129,6 +129,46 @@ describe('buildFlowModel', () => {
     expect(summarizeFlow(steps).total).toBe(111);
   });
 
+  it('routes requests through optional edge layers and demonstrates shared data services', () => {
+    const input: FlowInput = {
+      ...fullStackSimple,
+      categories: [
+        ...fullStackSimple.categories,
+        'cache',
+        'edge',
+        'cdn',
+        'load_balancer',
+        'session_storage',
+        'object_storage'
+      ],
+      selection: {
+        ...fullStackSimple.selection,
+        cache: 'redis',
+        edge: 'cloudflare_edge',
+        cdn: 'cloudflare_cdn',
+        load_balancer: 'cloud_lb',
+        session_storage: 'redis_sessions',
+        object_storage: 's3_storage'
+      }
+    };
+    const model = buildFlowModel(input);
+    const steps = scenarioOf(model, 'data');
+    const hops = hopsOf(steps);
+    const touched = new Set(
+      hopsOf(model.scenarios.flatMap(scenario => scenario.steps)).flatMap(hop => [hop.from, hop.to])
+    );
+
+    expect(hops.some(hop => hop.from === 'frontend' && hop.to === 'cdn')).toBe(true);
+    expect(hops.some(hop => hop.from === 'cdn' && hop.to === 'edge')).toBe(true);
+    expect(hops.some(hop => hop.from === 'edge' && hop.to === 'load_balancer')).toBe(true);
+    expect(hops.some(hop => hop.from === 'load_balancer' && hop.to === 'backend')).toBe(true);
+    expect(steps.map(step => step.id)).toContain('data-cache-check');
+    expect(steps.map(step => step.id)).toContain('data-cache-fill');
+    expect(steps.map(step => step.id)).toContain('session-check');
+    expect(steps.map(step => step.id)).toContain('data-object');
+    expect(model.nodes.map(node => node.key).filter(key => !touched.has(key))).toEqual([]);
+  });
+
   it('concatenates all scenarios into Todo seguido with unique ids', () => {
     const model = buildFlowModel(fullStackSimple);
     const first = scenarioOf(model, 'first-load');

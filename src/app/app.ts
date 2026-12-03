@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal, viewChild } from '@angular/core';
 import { IsometricCanvasComponent } from './components/isometric-canvas/isometric-canvas';
 import { ArchitectureWizardComponent } from './components/architecture-wizard/architecture-wizard';
 import { LearnViewComponent } from './components/learn-view/learn-view';
@@ -33,12 +33,30 @@ const FLOW_ORDER: LayerId[] = ['workspace', 'frontend', 'auth', 'backend', 'data
         <div class="pointer-events-none absolute inset-0 z-[1]" style="background: radial-gradient(ellipse at 55% 45%, transparent 35%, rgba(1, 12, 20, 0.6) 100%);"></div>
 
         @if (!state.isBuilt()) {
-          <!-- WIZARD (Configuración) -->
-          <div data-avoid class="absolute inset-x-0 bottom-0 z-20 w-full rounded-t-3xl border-t border-white/10 bg-slate-900/90 backdrop-blur-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.5)]
-                      lg:inset-x-auto lg:bottom-6 lg:left-6 lg:top-[84px] lg:h-auto lg:w-[480px] lg:rounded-none lg:border-none lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
-            <app-architecture-wizard class="w-full h-full" />
-          </div>
+          <button type="button" class="pointer-events-auto absolute left-4 top-16 z-30 rounded-lg border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-xl transition hover:border-cyan-400/40 hover:text-cyan-200 lg:left-[500px] lg:top-[84px]"
+            [attr.aria-expanded]="!wizardCollapsed()" (click)="wizardCollapsed.update(value => !value)">
+            {{ wizardCollapsed() ? 'Mostrar configuración' : 'Ocultar configuración' }}
+          </button>
+
+          @if (!wizardCollapsed()) {
+            <!-- WIZARD (Configuración) -->
+            <div data-avoid class="absolute inset-x-0 bottom-0 z-20 w-full rounded-t-3xl border-t border-white/10 bg-slate-900/90 backdrop-blur-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.5)]
+                        lg:inset-x-auto lg:bottom-6 lg:left-6 lg:top-[84px] lg:h-auto lg:w-[480px] lg:rounded-none lg:border-none lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
+              <app-architecture-wizard class="w-full h-full" />
+            </div>
+          }
         } @else {
+          <div class="pointer-events-none absolute right-4 top-16 z-50 flex gap-2 lg:right-6 lg:top-20" aria-label="Controles de cámara">
+            <button type="button" class="pointer-events-auto rounded-lg border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-semibold text-slate-300 shadow-lg backdrop-blur-xl transition hover:border-cyan-400/40 hover:text-white"
+              [class.!border-cyan-400/50]="canvas()?.cameraFollow()" [class.!text-cyan-200]="canvas()?.cameraFollow()" [attr.aria-pressed]="canvas()?.cameraFollow()" (click)="canvas()?.followCurrentHop()">
+              {{ canvas()?.cameraFollow() ? 'Seguir flujo' : 'Cámara libre' }}
+            </button>
+            <button type="button" class="pointer-events-auto rounded-lg border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-semibold text-slate-300 shadow-lg backdrop-blur-xl transition hover:border-cyan-400/40 hover:text-white"
+              (click)="canvas()?.resetCamera()">
+              Vista completa
+            </button>
+          </div>
+
           <!-- VISTA RESULTADO -->
           <nav data-avoid class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center pb-[env(safe-area-inset-bottom)] lg:inset-x-auto lg:bottom-auto lg:left-6 lg:top-[100px] lg:w-[280px] lg:items-start">
             <div class="pointer-events-auto w-full max-w-md px-4 pb-2 lg:px-0 lg:pb-6">
@@ -203,9 +221,11 @@ export class App {
   protected readonly state = inject(ArchitectureStateService);
   protected readonly detail = inject(PieceDetailService);
   protected readonly player = inject(FlowPlayerService);
+  protected readonly canvas = viewChild(IsometricCanvasComponent);
   protected readonly layerColor = layerColor;
 
   protected readonly mode = signal<'learn' | 'build'>('learn');
+  protected readonly wizardCollapsed = signal(false);
 
   protected readonly flow = computed(() =>
     [...this.state.chosen()].sort((a, b) => FLOW_ORDER.indexOf(a.step.layer) - FLOW_ORDER.indexOf(b.step.layer))

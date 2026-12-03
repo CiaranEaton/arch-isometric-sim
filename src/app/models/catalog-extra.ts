@@ -403,6 +403,238 @@ export const EXTRA_CATALOG: Record<string, Omit<StepOption, 'id'>> = {
     analogy: 'Cada cliente espera en la fila de la fábrica. Fácil de montar, pero la fila crece.',
     metrics: { complexity: 'Baja', scalability: 'Baja', cost: 'Gratis' }
   },
+  negative_cache: {
+    name: 'Caché negativa',
+    description: 'Guarda respuestas de "no encontrado" o datos ausentes para evitar consultas repetidas de IDs inexistentes.',
+    tags: ['Miss cache', 'TTL', 'Protección'],
+    iconUrl: icon('redis'),
+    analogy: 'Una lista de puertas que ya se sabe que están cerradas. Evita repetir la búsqueda en cada solicitud.',
+    metrics: { complexity: 'Media', scalability: 'Alta', cost: 'Freemium / Pago' }
+  },
+  bloom_filter: {
+    name: 'Filtro de Bloom',
+    description: 'Filtro probabilístico que descarta rápidamente elementos inexistentes sin consultar caché ni disco.',
+    tags: ['Probabilístico', 'Existencia', 'Protección'],
+    iconUrl: icon('redis'),
+    analogy: 'Una lista de posibles visitantes que puede asegurar que alguien no llegó, pero no garantiza identidad exacta.',
+    metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Gratis / Pago' }
+  },
+
+  /* ───────────────────────── Edge y CDN ───────────────────────── */
+
+  cloudflare_edge: {
+    name: 'Cloudflare Workers',
+    description: 'Lógica serverless distribuida cerca del usuario para routing, auth ligera y personalización.',
+    tags: ['Edge', 'Serverless', 'Global'],
+    iconUrl: icon('cloudflare'),
+    analogy: 'Un pequeño puesto de servicio en cada ciudad. Resuelve lo rápido sin llamar al depósito central.',
+    metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Freemium / Pago' }
+  },
+  lambda_edge: {
+    name: 'Lambda@Edge / CloudFront Functions',
+    description: 'Funciones en la red CDN de AWS para transformar requests y respuestas en el borde.',
+    tags: ['AWS', 'Edge', 'CDN'],
+    iconUrl: icon('amazonwebservices', 'plain'),
+    analogy: 'Un controlador automático pegado a la puerta de AWS. Mira el pedido antes de enviarlo adentro.',
+    metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Pago por uso' },
+    affinities: [{ when: { devops: ['aws'] }, score: 3, reason: 'Se integra con CloudFront y la red global de AWS.' }]
+  },
+  deno_edge: {
+    name: 'Deno Deploy',
+    description: 'Funciones en JavaScript/TypeScript ejecutadas en la red de borde con arranque rápido.',
+    tags: ['Deno', 'TypeScript', 'Edge'],
+    iconUrl: icon('denojs'),
+    analogy: 'Una oficina pequeña que abre al instante para atender peticiones livianas cerca del usuario.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Freemium / Pago' }
+  },
+  no_edge_compute: {
+    name: 'Sin cómputo en edge',
+    description: 'Toda la lógica se ejecuta en el origen: más simple, con mayor latencia fuera de las regiones principales.',
+    tags: ['Origen', 'Simple', 'MVP'],
+    iconUrl: icon('html5'),
+    analogy: 'Toda la atención ocurre en la oficina central. La sucursal solo sirve como pasarela.',
+    metrics: { complexity: 'Baja', scalability: 'Media', cost: 'Gratis' }
+  },
+  cloudflare_cdn: {
+    name: 'Cloudflare CDN',
+    description: 'Distribución global, caché y protección de assets y sitios en la red de borde.',
+    tags: ['CDN', 'Edge', 'WAF'],
+    iconUrl: icon('cloudflare'),
+    analogy: 'Sucursales globales que guardan copias y filtran problemas antes de que lleguen a casa.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Freemium / Pago' }
+  },
+  cloudfront_cdn: {
+    name: 'Amazon CloudFront',
+    description: 'CDN administrada de AWS con integración con S3, Shield y Lambda@Edge.',
+    tags: ['AWS', 'CDN', 'S3'],
+    iconUrl: icon('amazonwebservices', 'plain'),
+    analogy: 'La red de mensajería oficial de AWS para entregar los objetos desde la sucursal más cercana.',
+    metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Pago por uso' },
+    affinities: [{ when: { devops: ['aws'] }, score: 3, reason: 'Es la CDN nativa para el ecosistema AWS.' }]
+  },
+  fastly_cdn: {
+    name: 'Fastly',
+    description: 'CDN orientada a edge compute, purgado instantáneo y control fino de caché.',
+    tags: ['CDN', 'Edge', 'Instant purge'],
+    iconUrl: icon('cloudflare'),
+    analogy: 'Una red logística avanzada que reemplaza copias al instante cuando el pedido cambia.',
+    metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Pago por uso' }
+  },
+  no_cdn: {
+    name: 'Sin CDN dedicada',
+    description: 'Assets y respuestas salen del origen o de la plataforma de hosting directamente.',
+    tags: ['Origen', 'Simple', 'MVP'],
+    iconUrl: icon('html5'),
+    analogy: 'El cliente espera el pedido desde el depósito central, sin sucursales.',
+    metrics: { complexity: 'Baja', scalability: 'Media', cost: 'Gratis' }
+  },
+
+  /* ───────────────────────── Balanceo y estado compartido ───────────────────────── */
+
+  nginx_lb: {
+    name: 'Nginx / HAProxy',
+    description: 'Proxy y balanceador configurable para distribuir tráfico por health checks, pesos y políticas.',
+    tags: ['L7/L4', 'Proxy', 'Health checks'],
+    iconUrl: icon('nginx'),
+    analogy: 'El conserje que decide qué operario atiende el siguiente cliente y deja fuera a quienes fallan.',
+    metrics: { complexity: 'Media', scalability: 'Alta', cost: 'Gratis' }
+  },
+  envoy_lb: {
+    name: 'Envoy',
+    description: 'Proxy de aplicaciones y balanceo avanzado para sidecars y arquitecturas de servicios.',
+    tags: ['Service mesh', 'L7', 'Observabilidad'],
+    iconUrl: icon('istio'),
+    analogy: 'Un conserje que acompaña a cada departamento y registra cada entrega entre servicios.',
+    metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Gratis' }
+  },
+  no_load_balancer: {
+    name: 'Sin balanceador dedicado',
+    description: 'Una sola instancia o routing directo de la plataforma; simple al inicio y con más riesgo de indisponibilidad.',
+    tags: ['Simple', 'Única instancia', 'MVP'],
+    iconUrl: icon('html5'),
+    analogy: 'Un solo mostrador. Fácil de operar hasta que se congestiona o se rompe.',
+    metrics: { complexity: 'Baja', scalability: 'Baja', cost: 'Gratis' }
+  },
+  redis_sessions: {
+    name: 'Sesiones en Redis',
+    description: 'Estado de sesión compartido con expiración, bloqueo y soporte para varias réplicas.',
+    tags: ['Redis', 'Sesión', 'Compartido'],
+    iconUrl: icon('redis'),
+    analogy: 'Una taquilla común donde todas las cajas conocen la información del mismo cliente.',
+    metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Freemium / Pago' },
+    affinities: [{ when: { cache: ['redis'] }, score: 3, reason: 'Reutiliza Redis como caché y almacén de estado temporal.' }]
+  },
+  database_sessions: {
+    name: 'Sesiones en la base',
+    description: 'Persiste sesiones y datos temporales en PostgreSQL/MySQL u otra base transaccional.',
+    tags: ['DB', 'Durable', 'Sesión'],
+    iconUrl: icon('postgresql'),
+    analogy: 'Guardar el pase del cliente en el archivo central. Más seguro, aunque consulta el almacén principal.',
+    metrics: { complexity: 'Media', scalability: 'Media', cost: 'Variable' }
+  },
+  stateless_signed: {
+    name: 'Sesiones sin estado / JWT',
+    description: 'Los claims viajan firmados en el token y la app no guarda cada sesión activa.',
+    tags: ['JWT', 'Stateless', 'Escalable'],
+    iconUrl: icon('auth0'),
+    analogy: 'Cada cliente lleva un pase firmado. La puerta lo verifica sin consultar una taquilla.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Gratis' }
+  },
+  dynamodb_sessions: {
+    name: 'DynamoDB para sesiones',
+    description: 'Estado temporal administrado con TTL y alta disponibilidad, útil en AWS.',
+    tags: ['AWS', 'TTL', 'Distribuido'],
+    iconUrl: icon('dynamodb'),
+    analogy: 'Una taquilla administrada que expira pases viejos automáticamente.',
+    metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Pago por uso' },
+    affinities: [{ when: { database: ['dynamodb'] }, score: 3, reason: 'Evita sumar otro almacén si ya usás DynamoDB.' }]
+  },
+  no_shared_sessions: {
+    name: 'Sin sesión compartida',
+    description: 'Sticky sessions o estado local a una instancia; rápido al principio pero frágil ante reinicios.',
+    tags: ['Local', 'Sticky', 'Riesgo'],
+    iconUrl: icon('html5'),
+    analogy: 'Los clientes deben volver siempre al mismo mostrador. Si falla, pierden su turno.',
+    metrics: { complexity: 'Baja', scalability: 'Baja', cost: 'Gratis' }
+  },
+
+  /* ───────────────────────── Objetos y escalado ───────────────────────── */
+
+  s3_storage: {
+    name: 'Amazon S3',
+    description: 'Objetos duraderos para imágenes, videos, backups y archivos con políticas de acceso.',
+    tags: ['AWS', 'S3', 'Durable'],
+    iconUrl: icon('amazonwebservices', 'plain'),
+    analogy: 'Un depósito masivo con llaves por cajón. Escala sin cambiar el plano.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Pago por uso' },
+    affinities: [{ when: { devops: ['aws'] }, score: 3, reason: 'Es el almacenamiento de objetos nativo de AWS.' }]
+  },
+  r2_storage: {
+    name: 'Cloudflare R2',
+    description: 'Objetos compatibles con S3 sin cargos de egreso, ideal para assets globales.',
+    tags: ['S3 compatible', 'Edge', 'Sin egreso'],
+    iconUrl: icon('cloudflare'),
+    analogy: 'Un depósito global que entrega sin cobrar peaje por salir.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Pago por uso' }
+  },
+  blob_storage: {
+    name: 'Azure Blob Storage',
+    description: 'Almacenamiento de objetos administrado para archivos, backups y datos sin estructura.',
+    tags: ['Azure', 'Blob', 'Durable'],
+    iconUrl: icon('azure'),
+    analogy: 'Un depósito oficial de Azure con cajas grandes y políticas de vida.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Pago por uso' },
+    affinities: [{ when: { devops: ['azure'] }, score: 3, reason: 'Se integra con identidad, redes y monitoreo de Azure.' }]
+  },
+  gcs_storage: {
+    name: 'Google Cloud Storage',
+    description: 'Objetos administrados con clases de almacenamiento y acceso global.',
+    tags: ['GCP', 'Objetos', 'Lifecycle'],
+    iconUrl: icon('googlecloud'),
+    analogy: 'Un depósito global con estantes de distintos precios según la frecuencia de uso.',
+    metrics: { complexity: 'Baja', scalability: 'Muy Alta', cost: 'Pago por uso' },
+    affinities: [{ when: { devops: ['gcp'] }, score: 3, reason: 'Es el objeto store nativo de Google Cloud.' }]
+  },
+  minio_storage: {
+    name: 'MinIO',
+    description: 'Almacenamiento de objetos compatible con S3 que puede alojarse en tu infraestructura.',
+    tags: ['S3 compatible', 'Self-hosted', 'Kubernetes'],
+    iconUrl: icon('minio'),
+    analogy: 'Construir tu propio depósito compatible con S3. Control total, más operación.',
+    metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Gratis / Pago' }
+  },
+  no_object_storage: {
+    name: 'Sin almacenamiento de objetos',
+    description: 'Archivos locales o dentro de la plataforma; suficiente al principio, difícil de compartir entre réplicas.',
+    tags: ['Simple', 'Local', 'MVP'],
+    iconUrl: icon('html5'),
+    analogy: 'Guardar documentos dentro de cada oficina: rápido al inicio, imposible de compartir bien.',
+    metrics: { complexity: 'Baja', scalability: 'Baja', cost: 'Gratis' }
+  },
+  vertical_scaling: {
+    name: 'Escalado vertical',
+    description: 'Aumenta CPU, memoria o disco de una instancia; simple, con límite físico.',
+    tags: ['Más potencia', 'CPU', 'RAM'],
+    iconUrl: icon('kubernetes'),
+    analogy: 'Comprar un mostrador más grande con empleados más rápidos.',
+    metrics: { complexity: 'Baja', scalability: 'Media', cost: 'Predecible' }
+  },
+  horizontal_scaling: {
+    name: 'Escalado horizontal',
+    description: 'Agrega o elimina réplicas idénticas detrás de un balanceador.',
+    tags: ['Réplicas', 'LB', 'Fault tolerance'],
+    iconUrl: icon('kubernetes'),
+    analogy: 'Contratar más mostradores. El sistema sigue trabajando si uno cae.',
+    metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Variable' }
+  },
+  elastic_scaling: {
+    name: 'Escalado elástico',
+    description: 'Aumenta y reduce capacidad automáticamente según métricas, tiempo o cola.',
+    tags: ['Autoscaling', 'HPA', 'Colas'],
+    iconUrl: icon('prometheus'),
+    analogy: 'Abrir y cerrar mostradores según la fila que entra.',
+    metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Pago por uso' }
+  },
 
   /* ───────────────────────── Colas y eventos ───────────────────────── */
 

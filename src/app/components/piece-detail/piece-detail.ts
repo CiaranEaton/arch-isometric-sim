@@ -1,7 +1,37 @@
 import { ChangeDetectionStrategy, Component, HostListener, computed, inject } from '@angular/core';
 import { LAYERS, layerColor } from '../../models/architecture.models';
+import { FlowNode } from '../../models/flow.models';
 import { ArchitectureStateService } from '../../services/architecture-state.service';
+import { FlowPlayerService } from '../../services/flow-player.service';
 import { PieceDetailService } from '../../services/piece-detail.service';
+
+const FLOW_ROLE_BY_CATEGORY: Record<string, FlowNode['role']> = {
+  client: 'user',
+  domain: 'dns',
+  devops: 'hosting',
+  frontend: 'frontend',
+  mobile: 'frontend',
+  auth: 'auth',
+  backend: 'backend',
+  database: 'database'
+};
+
+const FLOW_ROLE_LABEL: Record<FlowNode['role'], string> = {
+  user: 'Cliente',
+  dns: 'DNS',
+  hosting: 'Hosting',
+  edge: 'Cómputo en edge',
+  cdn: 'CDN',
+  frontend: 'Frontend',
+  auth: 'Autenticación',
+  gateway: 'Gateway',
+  backend: 'Backend',
+  database: 'Base de datos',
+  cache: 'Caché',
+  load_balancer: 'Balanceador',
+  sessions: 'Estado de sesiones',
+  objects: 'Objetos'
+};
 
 @Component({
   selector: 'app-piece-detail',
@@ -35,6 +65,31 @@ import { PieceDetailService } from '../../services/piece-detail.service';
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
+
+        @if (flowTrace(); as trace) {
+          <section class="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-3">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-cyan-300">En el flujo · {{ trace.roleLabel }}</h3>
+            <p class="mt-1 text-xs text-slate-400">{{ trace.node.label }}</p>
+            @if (trace.entries.length) {
+              <ol class="mt-3 flex flex-col gap-2">
+                @for (entry of trace.entries; track entry.index) {
+                  <li>
+                    <button type="button" class="w-full rounded-lg border border-white/5 bg-slate-950/40 p-2 text-left transition hover:border-cyan-400/30"
+                      (click)="replayHop(entry.index)">
+                      <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        {{ entry.direction }} {{ entry.peer }} · {{ entry.stepTitle }}
+                      </span>
+                      <span class="mt-1 block text-xs font-medium text-cyan-100">{{ entry.label }}</span>
+                      <span class="mt-0.5 block text-[11px] leading-relaxed text-slate-400">{{ entry.note }}</span>
+                    </button>
+                  </li>
+                }
+              </ol>
+            } @else {
+              <p class="mt-2 text-xs text-slate-400">Este nodo no participa en el escenario seleccionado.</p>
+            }
+          </section>
+        }
 
         <!-- Descripción -->
         <p class="text-sm leading-relaxed text-slate-300">{{ v.option.description }}</p>
@@ -113,12 +168,84 @@ import { PieceDetailService } from '../../services/piece-detail.service';
           </section>
         }
       </aside>
+    } @else if (flowTrace(); as trace) {
+      <aside class="flex max-h-full flex-col gap-4 overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/80 p-5 text-slate-100 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur-2xl lg:w-[380px]"
+        aria-labelledby="flow-node-title">
+        <div class="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-300">{{ trace.roleLabel }}</span>
+            <h2 id="flow-node-title" class="mt-1 text-xl font-bold">{{ trace.node.label }}</h2>
+          </div>
+          <button type="button" class="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            aria-label="Cerrar detalle" (click)="detail.close()">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        @if (trace.entries.length) {
+          <ol class="flex flex-col gap-2">
+            @for (entry of trace.entries; track entry.index) {
+              <li>
+                <button type="button" class="w-full rounded-lg border border-white/5 bg-slate-950/40 p-3 text-left transition hover:border-cyan-400/30"
+                  (click)="replayHop(entry.index)">
+                  <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {{ entry.direction }} {{ entry.peer }} · {{ entry.stepTitle }}
+                  </span>
+                  <span class="mt-1 block text-xs font-medium text-cyan-100">{{ entry.label }}</span>
+                  <span class="mt-0.5 block text-[11px] leading-relaxed text-slate-400">{{ entry.note }}</span>
+                </button>
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="text-sm leading-relaxed text-slate-300">Este nodo no participa en el escenario seleccionado.</p>
+        }
+      </aside>
     }
   `
 })
 export class PieceDetailComponent {
   private readonly state = inject(ArchitectureStateService);
+  private readonly player = inject(FlowPlayerService);
   protected readonly detail = inject(PieceDetailService);
+
+  protected readonly flowTrace = computed(() => {
+    const category = this.detail.selected();
+    const role = category ? FLOW_ROLE_BY_CATEGORY[category] : undefined;
+    const model = this.player.model();
+    if (!role || !model) return null;
+
+    const node = model.nodes.find(item => item.role === role);
+    if (!node) return null;
+
+    const entries: {
+      index: number;
+      direction: string;
+      peer: string;
+      stepTitle: string;
+      label: string;
+      note: string;
+    }[] = [];
+    let index = 0;
+    for (const step of this.player.steps()) {
+      for (const hop of step.hops) {
+        if (hop.from === role || hop.to === role) {
+          const peerRole = hop.from === role ? hop.to : hop.from;
+          const peer = model.nodes.find(item => item.key === peerRole)?.label ?? peerRole;
+          entries.push({
+            index,
+            direction: hop.from === role ? 'Envía a' : 'Recibe de',
+            peer,
+            stepTitle: step.title,
+            label: hop.label,
+            note: hop.note
+          });
+        }
+        index++;
+      }
+    }
+
+    return { node, roleLabel: FLOW_ROLE_LABEL[role], entries };
+  });
 
   protected readonly view = computed(() => {
     const category = this.detail.selected();
@@ -137,5 +264,10 @@ export class PieceDetailComponent {
   @HostListener('window:keydown.escape')
   protected onEscape(): void {
     this.detail.close();
+  }
+
+  protected replayHop(index: number): void {
+    this.player.jumpToHop(index);
+    this.player.play();
   }
 }

@@ -30,7 +30,7 @@ interface Packet {
 
 const MAX_PACKETS = 24;
 const TRAIL_STEP = 0.038;
-const ARROW_COUNT = 8; // número de flechas por tubo
+const ARROW_COUNT = 6; // número de flechas por tubo
 
 const edgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
@@ -48,7 +48,7 @@ function disposeObject(object: THREE.Object3D): void {
 }
 
 function createArrowGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(0.07, 0.18, 6, 1);
+  const geo = new THREE.ConeGeometry(0.045, 0.12, 5, 1);
   geo.translate(0, 0, 0.09); // punta en el origen
   geo.rotateX(-Math.PI / 2); // apuntar hacia +Z
   return geo;
@@ -73,8 +73,8 @@ export class FlowLayer {
   private labelWidth = 160;
   private readonly labelPoint = new THREE.Vector3();
   private visible = false;
-  private readonly coreGeometry = new THREE.SphereGeometry(0.16, 10, 10);
-  private readonly haloGeometry = new THREE.SphereGeometry(0.34, 10, 10);
+  private readonly coreGeometry = new THREE.SphereGeometry(0.09, 8, 8);
+  private readonly haloGeometry = new THREE.SphereGeometry(0.2, 8, 8);
 
   constructor(private readonly overlay: HTMLElement) {
     this.label = document.createElement('div');
@@ -142,8 +142,8 @@ export class FlowLayer {
         blending: THREE.AdditiveBlending
       });
 
-      const pipeMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.12, 8, false), pipeMat);
-      const coreMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.05, 8, false), coreMat);
+      const pipeMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.065, 6, false), pipeMat);
+      const coreMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.025, 5, false), coreMat);
 
       const arrowGeo = createArrowGeometry();
       const arrowMeshes: THREE.Mesh[] = [];
@@ -182,7 +182,7 @@ export class FlowLayer {
       if (on) edge.coreMat.color.set(color);
       else edge.coreMat.color.set(0x38bdf8);
       edge.coreMat.opacity = 0.35 + edge.glow * 0.65;
-      edge.pipeMat.opacity = 0.22 + edge.glow * 0.35;
+      edge.pipeMat.opacity = 0.16 + edge.glow * 0.42;
       edge.arrowMat.color.set(on ? color : 0x38bdf8);
       edge.arrowMat.opacity = on ? 0.9 : 0.15;
     }
@@ -248,11 +248,11 @@ export class FlowLayer {
       const period = 1 / ARROW_COUNT;
 
       for (let i = 0; i < ARROW_COUNT; i++) {
-        const t = (time + i * period) % 1;
+        const t = ((time + i * period) % 1 + 1) % 1;
         edge.curve.getPoint(t, edge.arrowMeshes[i].position);
         const tangent = edge.curve.getTangent(t);
         edge.arrowMeshes[i].quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
-        edge.arrowMeshes[i].visible = on || (!on && i % 3 === 0); // mostrar 1/3 flechas en reposo
+        edge.arrowMeshes[i].visible = on || (!on && i % 3 === 0);
       }
     }
   }

@@ -2,7 +2,7 @@ import { EXTRA_CATALOG } from './catalog-extra';
 
 /* ───────────────────────── Tipos ───────────────────────── */
 
-export type LayerId = 'client' | 'frontend' | 'auth' | 'backend' | 'data' | 'infra' | 'workspace';
+export type LayerId = 'client' | 'edge' | 'frontend' | 'auth' | 'backend' | 'data' | 'infra' | 'workspace';
 
 export type StepCategory =
   | 'project'
@@ -12,6 +12,12 @@ export type StepCategory =
   | 'backend'
   | 'database'
   | 'cache'
+  | 'edge'
+  | 'cdn'
+  | 'load_balancer'
+  | 'session_storage'
+  | 'object_storage'
+  | 'scaling'
   | 'queue'
   | 'search'
   | 'auth'
@@ -174,6 +180,42 @@ export const STEP_DEFS: Record<StepCategory, StepDef> = {
     menuTitle: 'Caché',
     title: 'Caché',
     subtitle: 'Respuestas y datos calientes para no golpear la base en cada request.'
+  },
+  edge: {
+    layer: 'edge',
+    menuTitle: 'Edge',
+    title: 'Servidores de borde',
+    subtitle: 'Ejecuta lógica y entrega contenido cerca del usuario antes de llegar al origen.'
+  },
+  cdn: {
+    layer: 'edge',
+    menuTitle: 'CDN',
+    title: 'Red de distribución',
+    subtitle: 'Distribuye assets y respuestas desde ubicaciones cercanas a cada región.'
+  },
+  load_balancer: {
+    layer: 'infra',
+    menuTitle: 'Balanceo',
+    title: 'Balanceo de carga',
+    subtitle: 'Distribuye el tráfico entre servidores y evita que una instancia sea el único punto de fallo.'
+  },
+  session_storage: {
+    layer: 'data',
+    menuTitle: 'Sesiones',
+    title: 'Estado y sesiones compartidas',
+    subtitle: 'Mantiene sesiones, JWT revocados y datos temporales compartidos entre réplicas.'
+  },
+  object_storage: {
+    layer: 'data',
+    menuTitle: 'Objetos',
+    title: 'Almacenamiento de objetos',
+    subtitle: 'Archivos, imágenes, backups y exportaciones en almacenamiento duradero y escalable.'
+  },
+  scaling: {
+    layer: 'infra',
+    menuTitle: 'Escalado',
+    title: 'Escalado y capacidad',
+    subtitle: 'Define cómo crece el sistema: más potencia por servidor, más servidores o combinación de ambos.'
   },
   queue: {
     layer: 'backend',
@@ -682,6 +724,8 @@ export const ROUTES: ProjectRoute[] = [
         category: 'styling',
         options: ['tailwind', 'component_lib', 'css_scss', 'bootstrap', 'material_ui', 'chakra_ui', 'shadcn_ui', 'ant_design']
       },
+      { category: 'edge', options: ['cloudflare_edge', 'deno_edge', 'lambda_edge', 'no_edge_compute'] },
+      { category: 'cdn', options: ['cloudflare_cdn', 'cloudfront_cdn', 'fastly_cdn', 'no_cdn'] },
       {
         category: 'devops',
         options: [
@@ -715,7 +759,13 @@ export const ROUTES: ProjectRoute[] = [
           'firebase_firestore', 'planetscale'
         ]
       },
-      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'no_cache'] },
+      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'negative_cache', 'bloom_filter', 'no_cache'] },
+      { category: 'edge', options: ['cloudflare_edge', 'lambda_edge', 'deno_edge', 'no_edge_compute'] },
+      { category: 'cdn', options: ['cloudflare_cdn', 'cloudfront_cdn', 'fastly_cdn', 'no_cdn'] },
+      { category: 'load_balancer', options: ['nginx_lb', 'envoy_lb', 'cloud_lb', 'no_load_balancer'] },
+      { category: 'session_storage', options: ['redis_sessions', 'database_sessions', 'stateless_signed', 'dynamodb_sessions', 'no_shared_sessions'] },
+      { category: 'object_storage', options: ['s3_storage', 'r2_storage', 'blob_storage', 'gcs_storage', 'minio_storage', 'no_object_storage'] },
+      { category: 'scaling', options: ['vertical_scaling', 'horizontal_scaling', 'elastic_scaling'] },
       { category: 'queue', options: ['rabbitmq', 'kafka', 'sqs', 'zeromq', 'nats', 'redis_streams', 'no_queue'] },
       { category: 'auth', options: ['jwt_custom', 'auth0', 'cognito', 'supabase_auth', 'keycloak', 'firebase_auth', 'clerk', 'oauth2'] },
       { category: 'server', options: ['nginx_server', 'apache_server', 'caddy', 'traefik', 'cloud_lb', 'no_server'] },
@@ -759,6 +809,13 @@ export const ROUTES: ProjectRoute[] = [
           'firebase_firestore', 'planetscale'
         ]
       },
+      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'negative_cache', 'bloom_filter', 'no_cache'] },
+      { category: 'edge', options: ['cloudflare_edge', 'lambda_edge', 'deno_edge', 'no_edge_compute'] },
+      { category: 'cdn', options: ['cloudflare_cdn', 'cloudfront_cdn', 'fastly_cdn', 'no_cdn'] },
+      { category: 'load_balancer', options: ['nginx_lb', 'envoy_lb', 'cloud_lb', 'no_load_balancer'] },
+      { category: 'session_storage', options: ['redis_sessions', 'database_sessions', 'stateless_signed', 'dynamodb_sessions', 'no_shared_sessions'] },
+      { category: 'object_storage', options: ['s3_storage', 'r2_storage', 'blob_storage', 'gcs_storage', 'minio_storage', 'no_object_storage'] },
+      { category: 'scaling', options: ['vertical_scaling', 'horizontal_scaling', 'elastic_scaling'] },
       { category: 'auth', options: ['supabase_auth', 'auth0', 'jwt_custom', 'cognito', 'keycloak', 'firebase_auth', 'clerk', 'oauth2'] },
       {
         category: 'devops',
@@ -801,7 +858,13 @@ export const ROUTES: ProjectRoute[] = [
           'firebase_firestore', 'planetscale'
         ]
       },
-      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'no_cache'] },
+      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'negative_cache', 'bloom_filter', 'no_cache'] },
+      { category: 'edge', options: ['cloudflare_edge', 'lambda_edge', 'deno_edge', 'no_edge_compute'] },
+      { category: 'cdn', options: ['cloudflare_cdn', 'cloudfront_cdn', 'fastly_cdn', 'no_cdn'] },
+      { category: 'load_balancer', options: ['nginx_lb', 'envoy_lb', 'cloud_lb', 'no_load_balancer'] },
+      { category: 'session_storage', options: ['redis_sessions', 'database_sessions', 'stateless_signed', 'dynamodb_sessions', 'no_shared_sessions'] },
+      { category: 'object_storage', options: ['s3_storage', 'r2_storage', 'blob_storage', 'gcs_storage', 'minio_storage', 'no_object_storage'] },
+      { category: 'scaling', options: ['vertical_scaling', 'horizontal_scaling', 'elastic_scaling'] },
       { category: 'queue', options: ['kafka', 'rabbitmq', 'sqs', 'zeromq', 'nats', 'redis_streams', 'no_queue'] },
       { category: 'search', options: ['elasticsearch', 'opensearch', 'meilisearch', 'algolia', 'no_search'] },
       { category: 'auth', options: ['cognito', 'auth0', 'supabase_auth', 'jwt_custom', 'keycloak', 'firebase_auth', 'clerk', 'oauth2'] },
@@ -957,6 +1020,7 @@ export const PROJECT_STEP: WizardStep = {
 
 export const LAYERS: LayerMeta[] = [
   { id: 'client', label: 'Usuario', color: 0x7dd3fc },
+  { id: 'edge', label: 'Edge / CDN', color: 0xfb7185 },
   { id: 'frontend', label: 'Frontend', color: 0x38bdf8 },
   { id: 'auth', label: 'Auth / Gateway', color: 0xfbbf24 },
   { id: 'backend', label: 'Backend', color: 0xa78bfa },
@@ -967,4 +1031,3 @@ export const LAYERS: LayerMeta[] = [
 /** Color CSS (#rrggbb) de una capa; `workspace` usa el acento por defecto. */
 export const layerColor = (layer: LayerId): string =>
   '#' + (LAYERS.find(l => l.id === layer)?.color ?? 0x34d399).toString(16).padStart(6, '0');
-

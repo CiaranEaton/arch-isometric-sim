@@ -28,7 +28,7 @@ Turn the static isometric stack scene into a data-driven, animated 3D map of how
 | T4 | Topology and pipe generation from the flow model; DNS/deploy connected; provider zones; shapes/icons | S5 | inline | partial | Tubes for every role pair in `FlowLayer`; DNS/hosting connected; provider zones and icon polish still pending |
 | T5 | Packet animation, labels, bursts, status chips | S6 | inline | done | `FlowLayer` packets/labels/bursts + node glow/dim; optional chips pending |
 | T6 | Scenario selector, controls, shortcuts, step line, HUD, side panel | S7 | inline | partial | HUD, scenarios, transport, speed, phase totals, numbered steps, Space/←/→/R; side panel is the existing node detail |
-| T7 | Camera framing, free camera, reset, wizard collapse, label overlap, node role panel | S8 | pending | — | — |
+| T7 | Camera framing, free camera, reset, wizard collapse, label overlap, node role panel | S8 | done | inline | `pnpm test -- --watch=false`; `pnpm build`; manual check at 1366x768 |
 
 ## Log
 
@@ -126,4 +126,12 @@ Phase 2 findings:
 
 Evidence: `npm test -- --watch=false` → 4 files, 38 tests passed. `npm run build` → success; only the pre-existing budget warnings (initial 960.99 kB, wizard CSS 7.73 kB). Manual visual check with `npm start` still pending.
 
-Known gaps: provider zones / `servedBy` frames, recognisable DNS/hosting shapes and dark icon fixes (T4), optional status chips (T5), and Phase 5 camera framing/free camera/reset/node-role panel (T7).
+Known gaps: provider zones / `servedBy` frames, recognisable DNS/hosting shapes and dark icon fixes (T4), optional status chips (T5), and a dedicated side panel for the active hop note (T6).
+
+### L6 — Camera and node-flow interaction
+
+- The camera now follows each active hop by framing both endpoint nodes. Users can switch to camera-free mode by manipulating the controls, resume flow-follow, or reset to the full-scene view.
+- Added a configuration-panel collapse control so the wizard can be moved out of the way.
+- Node detail now starts with its role in the active flow: incoming/outgoing hops, peer node, step, payload and note. Selecting a hop seeks to it and resumes playback; stack comparison remains below.
+- Fixed arrow animation's negative modulo so reverse-direction edges keep curve parameters in `[0, 1]`.
+- Verified the flow, camera controls, data-request scenario and hop replay at 1366×768; all 49 tests pass and the production build succeeds. Existing bundle and wizard-CSS budget warnings remain.

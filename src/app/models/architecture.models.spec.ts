@@ -49,7 +49,9 @@ describe('architecture catalog', () => {
       'redis', 'kafka', 'rabbitmq', 'sqs', 'zeromq', 'nginx_server', 'apache_server',
       'terraform', 'ansible', 'chef', 'jenkins', 'github_actions', 'gitlab_ci',
       'docker_only', 'kubernetes_containers', 'openshift_containers',
-      'prometheus_grafana', 'elk', 'swift_xcode', 'kotlin_android', 'react_native', 'flutter'
+      'prometheus_grafana', 'elk', 'swift_xcode', 'kotlin_android', 'react_native', 'flutter',
+      'cloudflare_edge', 'cloudflare_cdn', 'negative_cache', 'bloom_filter',
+      'nginx_lb', 'redis_sessions', 'stateless_signed', 's3_storage', 'horizontal_scaling'
     ]) {
       expect(OPTION_CATALOG[id]).toBeDefined();
     }

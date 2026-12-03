@@ -19,11 +19,17 @@ export type FlowNodeRole =
   | 'user'
   | 'dns'
   | 'hosting'
+  | 'edge'
+  | 'cdn'
   | 'frontend'
   | 'auth'
   | 'gateway'
   | 'backend'
-  | 'database';
+  | 'database'
+  | 'cache'
+  | 'load_balancer'
+  | 'sessions'
+  | 'objects';
 
 export type FlowScenarioId = 'first-load' | 'login' | 'signup' | 'data' | 'full';
 
@@ -96,11 +102,11 @@ export const HOP_PHASES: readonly FlowPhase[] = ['dns', 'connection', 'auth', 's
 export const HOP_KIND_META: Record<HopKind, HopKindMeta> = {
   dns: { color: '#f472b6', label: 'DNS' },
   handshake: { color: '#a78bfa', label: 'Conexión' },
-  request: { color: '#38bdf8', label: 'Petición' },
-  response: { color: '#22d3ee', label: 'Respuesta' },
+  request: { color: '#fb923c', label: 'Petición' },
+  response: { color: '#22c55e', label: 'Respuesta' },
   auth: { color: '#f59e0b', label: 'Auth / JWT' },
-  query: { color: '#34d399', label: 'Consulta' },
-  download: { color: '#e2e8f0', label: 'Descarga' }
+  query: { color: '#84cc16', label: 'Consulta' },
+  download: { color: '#38bdf8', label: 'Descarga' }
 };
 
 export const PHASE_LABEL: Record<FlowPhase, string> = {

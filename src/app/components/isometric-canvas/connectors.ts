@@ -53,13 +53,16 @@ const textFor = (plan: LinkPlan): string => `${labelFor(plan)} · ${plan.from.na
 const structureOf = (plan: LinkPlan): string =>
   `${plan.from.position.x},${plan.from.position.z}>${plan.to.position.x},${plan.to.position.z}:${plan.protocol}`;
 
-/** Curva más industrial, con un arco más alto */
+/** A short, shallow bridge keeps links legible without turning them into high arches. */
 export function makeCurve(a: THREE.Vector3, b: THREE.Vector3): THREE.CatmullRomCurve3 {
-  const dir = b.clone().sub(a).setY(0).normalize();
-  const start = a.clone().add(dir.clone().multiplyScalar(1.4)).setY(1.6);
-  const end = b.clone().sub(dir.clone().multiplyScalar(1.4)).setY(1.6);
+  const delta = b.clone().sub(a).setY(0);
+  const length = delta.length();
+  const dir = delta.normalize();
+  const trim = Math.min(0.9, length * 0.18);
+  const start = a.clone().add(dir.clone().multiplyScalar(trim)).setY(5.15);
+  const end = b.clone().sub(dir.clone().multiplyScalar(trim)).setY(5.15);
   const mid = start.clone().add(end).multiplyScalar(0.5);
-  mid.y = 3.5; // Arco más alto para que pase por encima
+  mid.y = 5.55;
   return new THREE.CatmullRomCurve3([start, mid, end]);
 }
 
