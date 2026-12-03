@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject } from '@angular/core';
-import { Affinity, StepOption, layerColor } from '../../models/architecture.models';
+import { StepOption, layerColor } from '../../models/architecture.models';
 import { ArchitectureStateService } from '../../services/architecture-state.service';
 
 @Component({
@@ -46,41 +46,20 @@ export class ArchitectureWizardComponent {
     (event.target as HTMLImageElement).style.display = 'none';
   }
 
-    next(): void {
-    // Si estamos en el último paso, marcamos la arquitectura como construida
-    if (this.state.step() === this.state.steps().length - 1) {
-      this.state.isBuilt.set(true);
-    } else {
-      this.state.step.set(this.state.step() + 1);
-    }
+  next(): void {
+    this.state.next();
   }
 
   prev(): void {
-    this.state.step.set(this.state.step() - 1);
-  }
-
-  getSelected(): StepOption | undefined {
-    return this.state.activeStep().options.find((o: StepOption) => o.id === this.state.selectedId());
-  }
-
-  // NUEVO: Calcula el "Por qué encaja" para mostrarlo en el wizard
-  getSelectedReason(option: StepOption): string {
-    const context: Record<string, string> = { route: this.state.routeId(), ...this.state.selection() };
-    let best: Affinity | null = null;
-
-    for (const affinity of option.affinities ?? []) {
-      const matches = Object.entries(affinity.when).every(([key, allowed]) => allowed.includes(context[key]));
-      if (matches && (!best || affinity.score > best.score)) best = affinity;
-    }
-    return best?.reason ?? '';
+    this.state.back();
   }
 
   private revealCurrentStep(): void {
     const nav = this.host.nativeElement.querySelector<HTMLElement>('.sb-steps');
     const current = nav?.querySelector<HTMLElement>('[aria-current="step"]');
-    if (!nav || !current) return;
+    if (!nav || !current || typeof nav.scrollTo !== 'function') return;
 
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     nav.scrollTo({
       left: current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2,
       behavior: reduceMotion ? 'auto' : 'smooth'

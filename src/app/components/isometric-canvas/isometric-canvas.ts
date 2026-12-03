@@ -6,11 +6,15 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  ArchitectureSelection, LAYERS, LayerId, OPTION_CATALOG, WizardStep, layerColor
+  ArchitectureSelection, LAYERS, LayerId, OPTION_CATALOG, ProjectTypeId, WizardStep, layerColor
 } from '../../models/architecture.models';
+import { FlowModel } from '../../models/flow.models';
+import { buildFlowModel } from '../../models/flow-scenarios';
 import { ArchitectureStateService } from '../../services/architecture-state.service';
+import { FlowPlayerService } from '../../services/flow-player.service';
 import { PieceDetailService } from '../../services/piece-detail.service';
 import { ConnectorLayer, LinkPlan, Protocol } from './connectors';
+import { FlowEdge, FlowLayer } from './flow-layer';
 import { PieceModel, buildPiece, modelKindFor } from './piece-models';
 
 const FRUSTUM = 12;
@@ -18,9 +22,8 @@ const OFFSET_ISO = new THREE.Vector3(15, 15, 15);
 const NODE_BASE_Y = 0.95;
 const SPACING_X = 5.4;
 const SPACING_Z = 4.4;
-const PLATFORM_MARGIN = 4.0;
+const PLATFORM_MARGIN = 6.0;
 const PILL_H = 34;
-const PARTICLE_COUNT = 100;
 const INSET_CHECK_EVERY = 15;
 const COLUMN_ORDER: LayerId[] = ['client', 'frontend', 'auth', 'backend', 'data'];
 
@@ -28,11 +31,23 @@ const LAYER_LABEL: Record<string, string> = {
   ...Object.fromEntries(LAYERS.map(l => [l.id, l.label])), workspace: 'Estructura'
 };
 const PIECE_Y = 0.1;
+const HUD_REFRESH_MS = 100;
 
-interface ViewState { step: number; built: boolean; routeId: string; steps: WizardStep[]; selection: ArchitectureSelection; selectedId: string; }
+/** Flow role → wizard step category used as the scene slot. */
+const SLOT_BY_FLOW_ROLE: Record<string, string> = {
+  user: 'client',
+  dns: 'domain',
+  hosting: 'devops',
+  frontend: 'frontend',
+  auth: 'auth',
+  backend: 'backend',
+  database: 'database'
+};
+
+interface ViewState { step: number; built: boolean; routeId: ProjectTypeId; steps: WizardStep[]; selection: ArchitectureSelection; selectedId: string; }
 interface SlotDef { key: string; layer: LayerId; x: number; z: number; }
 interface PillRefs { el: HTMLDivElement; icon: HTMLImageElement; name: HTMLElement; layer: HTMLElement; width: number; key: string; }
-interface NodeEntry { optionId: string; group: THREE.Group; body: THREE.Group; materials: THREE.Material[]; spawn: number; phase: number; opacity: number; targetOpacity: number; glow: number; baseGlow: number; }
+interface NodeEntry { optionId: string; group: THREE.Group; body: THREE.Group; spawn: number; phase: number; opacity: number; targetOpacity: number; glow: number; baseGlow: number; }
 interface Slot { key: string; layer: LayerId; position: THREE.Vector3; pad: THREE.Mesh; padMat: THREE.MeshBasicMaterial; pill: PillRefs; node: NodeEntry | null; }
 interface Insets { left: number; top: number; right: number; bottom: number; }
 
@@ -76,6 +91,7 @@ const clamp = (v: number, min: number, max: number): number => Math.min(max, Mat
 export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   private readonly state = inject(ArchitectureStateService);
   private readonly detail = inject(PieceDetailService);
+  private readonly player = inject(FlowPlayerService);
   private readonly ngZone = inject(NgZone);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly labelsHost = viewChild.required<ElementRef<HTMLElement>>('labelsHost');
@@ -98,10 +114,11 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   private readonly platformGroup = new THREE.Group();
   private readonly padsGroup = new THREE.Group();
   private readonly nodesGroup = new THREE.Group();
-  private particles!: THREE.Points;
-  private readonly particleSpeeds = new Float32Array(PARTICLE_COUNT);
+  private readonly bubbleGroup = new THREE.Group();
+  private readonly bubbles: { mesh: THREE.Mesh; speed: number; baseY: number; phase: number }[] = [];
 
   private connectors!: ConnectorLayer;
+  private flowLayer!: FlowLayer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
 
@@ -114,6 +131,13 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   private activeKey: string | null = null;
   private hoverSlot: Slot | null = null;
   private readonly downPos = new THREE.Vector2();
+
+  private flowKey = '';
+  private flowVisible = false;
+  private flowDim = false;
+  private readonly flowRoles = new Set<string>();
+  private lastFrame = 0;
+  private hudAccum = 0;
 
   private autoFit = true;
   private autoAngle = true;
@@ -160,15 +184,15 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       this.initThree();
       this.connectors = new ConnectorLayer(this.labelsHost().nativeElement);
       this.scene.add(this.connectors.group);
+      this.flowLayer = new FlowLayer(this.labelsHost().nativeElement);
+      this.flowLayer.setVisible(false);
+      this.scene.add(this.flowLayer.group);
       
       const dom = this.renderer.domElement;
       dom.addEventListener('pointermove', this.onPointerMove);
       dom.addEventListener('pointerleave', this.onPointerLeave);
       dom.addEventListener('pointerdown', this.onPointerDown);
       dom.addEventListener('pointerup', this.onPointerUp);
-
-      this.createFactoryGrid();
-      this.createParticles();
 
       this.measureInsets();
       this.applyInsetVars();
@@ -196,7 +220,7 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     this.slots = [];
     this.disposeObject(this.platformGroup);
     this.connectors?.dispose();
-    if (this.particles) this.disposeObject(this.particles);
+    this.flowLayer?.dispose();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer.domElement.remove();
@@ -258,33 +282,8 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     fill.position.set(-20, 10, -20);
     this.scene.add(fill);
 
-    this.scene.add(this.platformGroup, this.padsGroup, this.nodesGroup);
-  }
-
-  private createFactoryGrid(): void {
-    const grid = new THREE.GridHelper(100, 100, 0x0f766e, 0x0f766e);
-    grid.position.y = -0.5;
-    const mat = grid.material as THREE.LineBasicMaterial;
-    mat.transparent = true;
-    mat.opacity = 0.15; 
-    this.scene.add(grid);
-  }
-
-  private createParticles(): void {
-    const positions = new Float32Array(PARTICLE_COUNT * 3);
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 60;
-      positions[i * 3 + 1] = Math.random() * 20;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 60;
-      this.particleSpeeds[i] = 0.004 + Math.random() * 0.008;
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    this.particles = new THREE.Points(
-      geometry,
-      new THREE.PointsMaterial({ color: 0x34d399, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.3, depthWrite: false })
-    );
-    this.scene.add(this.particles);
+    this.scene.add(this.platformGroup, this.padsGroup, this.nodesGroup, this.bubbleGroup);
+    this.createBubbles();
   }
 
   private measureInsets(): boolean {
@@ -295,7 +294,16 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return;
 
-      if (r.width > canvas.width * 0.7) {
+      const mode = el.dataset['avoid'];
+      if (mode === 'bottom') {
+        next.bottom = Math.max(next.bottom, canvas.bottom - r.top);
+      } else if (mode === 'top') {
+        next.top = Math.max(next.top, r.bottom - canvas.top);
+      } else if (mode === 'left') {
+        next.left = Math.max(next.left, r.right - canvas.left);
+      } else if (mode === 'right') {
+        next.right = Math.max(next.right, canvas.right - r.left);
+      } else if (r.width > canvas.width * 0.7) {
         if (r.top - canvas.top < canvas.height / 2) next.top = Math.max(next.top, r.bottom - canvas.top);
         else next.bottom = Math.max(next.bottom, canvas.bottom - r.top);
       } else if (r.left - canvas.left + r.width / 2 < canvas.width / 2) {
@@ -359,15 +367,17 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       const position = new THREE.Vector3(def.x, 0, def.z);
       const color = LAYERS.find(l => l.id === def.layer)?.color ?? 0x34d399;
 
-      const padGeometry = new THREE.BoxGeometry(3.8, 0.1, 3.8);
-      const padMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, depthWrite: false });
+      const padGeometry = new THREE.RingGeometry(1.15, 1.45, 64);
+      const padMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
       const pad = new THREE.Mesh(padGeometry, padMat);
-      pad.position.set(def.x, 0.05, def.z);
-      
-      pad.add(new THREE.LineSegments(
-        new THREE.EdgesGeometry(padGeometry), 
-        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 })
-      ));
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(def.x, 0.02, def.z);
       this.padsGroup.add(pad);
 
       this.slots.push({ key: def.key, layer: def.layer, position, pad, padMat, pill: this.createPill(def.layer), node: null });
@@ -390,25 +400,16 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
 
     const size = this.fitBox.getSize(new THREE.Vector3());
     const center = this.fitBox.getCenter(new THREE.Vector3());
-    
-    const geometry = new THREE.BoxGeometry(size.x, 0.4, size.z);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.8,
-      metalness: 0.2,
-      transparent: true,
-      opacity: 0.95
-    });
-    const slab = new THREE.Mesh(geometry, mat);
-    slab.position.y = -0.2;
-    slab.receiveShadow = true;
-    
-    slab.add(new THREE.LineSegments(
-      new THREE.EdgesGeometry(geometry), 
-      new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.6 })
-    ));
 
-    this.platformGroup.add(slab);
+    // Invisible shadow catcher: grounds the pieces without the heavy industrial slab.
+    const geometry = new THREE.PlaneGeometry(size.x + 4, size.z + 4);
+    const mat = new THREE.ShadowMaterial({ color: 0x001018, opacity: 0.28 });
+    const plane = new THREE.Mesh(geometry, mat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = 0.001;
+    plane.receiveShadow = true;
+
+    this.platformGroup.add(plane);
     this.platformGroup.position.set(center.x, 0, center.z);
     this.platformSpawn = 0;
   }
@@ -442,7 +443,74 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     }
 
     this.activeKey = s.built ? null : (s.steps[s.step]?.category ?? null);
-    this.connectors.set(this.planLinks(this.chainSlots()));
+
+    if (s.built) {
+      this.syncFlow(s);
+    } else {
+      this.flowKey = '';
+      this.flowVisible = false;
+      this.flowDim = false;
+      this.flowRoles.clear();
+      this.player.pause();
+      this.flowLayer.setVisible(false);
+      this.connectors.set(this.planLinks(this.chainSlots()));
+    }
+  }
+
+  private syncFlow(s: ViewState): void {
+    const key = `${s.routeId}|${JSON.stringify(s.selection)}`;
+    if (key !== this.flowKey) {
+      this.flowKey = key;
+      const model = buildFlowModel({
+        routeId: s.routeId,
+        selection: s.selection,
+        categories: s.steps.slice(1).map(step => step.category)
+      });
+      this.player.load(model);
+      this.flowLayer.setTopology(this.flowNodes(model), this.flowEdges(model));
+    }
+    this.flowVisible = true;
+    this.connectors.set([]);
+    this.flowLayer.setVisible(true);
+  }
+
+  private flowNodes(model: FlowModel): Map<string, THREE.Vector3> {
+    const nodes = new Map<string, THREE.Vector3>();
+    for (const node of model.nodes) {
+      const position = this.rolePosition(node.key);
+      if (position) nodes.set(node.key, position);
+    }
+    return nodes;
+  }
+
+  private flowEdges(model: FlowModel): FlowEdge[] {
+    const edges: FlowEdge[] = [];
+    for (const scenario of model.scenarios) {
+      for (const step of scenario.steps) {
+        for (const hop of step.hops) edges.push({ from: hop.from, to: hop.to });
+      }
+    }
+    return edges;
+  }
+
+  private rolePosition(role: string): THREE.Vector3 | null {
+    if (role === 'gateway') {
+      const frontend = this.slots.find(slot => slot.key === 'frontend' || slot.key === 'mobile');
+      const backend = this.slots.find(slot => slot.key === 'backend');
+      if (!frontend || !backend) return null;
+      return frontend.position.clone().add(backend.position).multiplyScalar(0.5);
+    }
+
+    const slotKey = SLOT_BY_FLOW_ROLE[role];
+    let slot = slotKey ? this.slots.find(item => item.key === slotKey) : undefined;
+    // Mobile routes use the `mobile` category as their client slot; the flow still calls it `frontend`.
+    if (!slot && role === 'frontend') slot = this.slots.find(item => item.key === 'mobile');
+    return slot ? slot.position.clone() : null;
+  }
+
+  private slotFlowRole(slotKey: string): string | null {
+    if (slotKey === 'mobile') return 'frontend';
+    return Object.keys(SLOT_BY_FLOW_ROLE).find(role => SLOT_BY_FLOW_ROLE[role] === slotKey) ?? null;
   }
 
   private setSlotPiece(slot: Slot, optionId: string | null, mode: 'preview' | 'confirmed'): void {
@@ -555,7 +623,7 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     this.nodesGroup.add(group);
 
     return {
-      optionId, group, body: piece.group, materials: piece.materials,
+      optionId, group, body: piece.group,
       spawn: 0, phase: Math.random() * Math.PI * 2, opacity: 0, targetOpacity: 1, glow: 1, baseGlow: 1
     };
   }
@@ -677,19 +745,87 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     this.autoFit = true; this.autoAngle = true;
   }
 
+  private createBubbles(): void {
+    const geo = new THREE.SphereGeometry(1, 12, 10);
+    for (let i = 0; i < 14; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.06,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      const r = 8 + Math.random() * 20;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      mesh.position.set(
+        r * Math.sin(phi) * Math.cos(theta),
+        2 + Math.random() * 12,
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+      mesh.scale.setScalar(0.3 + Math.random() * 1.2);
+      this.bubbles.push({
+        mesh,
+        speed: 0.0008 + Math.random() * 0.002,
+        baseY: mesh.position.y,
+        phase: Math.random() * Math.PI * 2
+      });
+      this.bubbleGroup.add(mesh);
+    }
+    this.scene.add(this.bubbleGroup);
+  }
+
+  private updateBubbles(t: number): void {
+    for (const b of this.bubbles) {
+      b.mesh.position.y += b.speed;
+      if (b.mesh.position.y > b.baseY + 16) {
+        b.mesh.position.y = b.baseY;
+        b.mesh.position.x = (Math.random() - 0.5) * 28;
+        b.mesh.position.z = (Math.random() - 0.5) * 28;
+      }
+      b.mesh.position.x += Math.sin(t * 0.0005 + b.phase) * 0.0008;
+      b.mesh.position.z += Math.cos(t * 0.0005 + b.phase) * 0.0008;
+    }
+  }
+
   private animate = (): void => {
     this.rafId = requestAnimationFrame(this.animate);
-    const t = performance.now();
+    const now = performance.now();
+    const dt = this.lastFrame ? Math.min(now - this.lastFrame, 120) : 16;
+    this.lastFrame = now;
+
+    this.updateFlow(dt);
 
     this.updateCamera();
-    this.updateSlots(t);
+    this.updateSlots(now);
     this.updatePlatform();
-    this.updateParticles();
     this.connectors.update();
 
     this.renderer.render(this.scene, this.camera);
     this.updatePills();
   };
+
+  private updateFlow(dt: number): void {
+    if (!this.flowVisible) return;
+
+    this.player.tick(dt);
+    const hop = this.player.currentHop();
+    this.flowDim = !!hop;
+    this.flowRoles.clear();
+    if (hop) {
+      this.flowRoles.add(hop.from);
+      this.flowRoles.add(hop.to);
+    }
+
+    this.flowLayer.update(hop, this.player.hopProgress(), this.camera, this.width, this.height);
+
+    this.hudAccum += dt;
+    if (this.hudAccum >= HUD_REFRESH_MS) {
+      this.hudAccum = 0;
+      this.ngZone.run(() => {});
+    }
+  }
 
   private updateCamera(): void {
     if (++this.insetTick % INSET_CHECK_EVERY === 0 && this.measureInsets()) {
@@ -763,7 +899,9 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
     const selected = this.detail.selected();
 
     for (const slot of this.slots) {
-      const padTarget = slot.key === this.activeKey || slot.key === selected ? 0.15 : 0.05;
+      const role = this.slotFlowRole(slot.key);
+      const flowActive = this.flowVisible && this.flowDim && !!role && this.flowRoles.has(role);
+      const padTarget = flowActive || slot.key === this.activeKey || slot.key === selected ? 0.7 : 0.22;
       slot.padMat.opacity += (padTarget - slot.padMat.opacity) * 0.12;
 
       const node = slot.node;
@@ -774,9 +912,17 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
       node.group.position.y = PIECE_Y + (1 - node.spawn) ** 2 * 4.5 + Math.sin(t * 0.002 + node.phase) * 0.06 * node.spawn;
       node.body.rotation.y = Math.PI / 4 + Math.sin(t * 0.0008 + node.phase) * 0.2;
 
-      const boost = this.built && slot.key === selected ? 2.2 : slot.node && this.hoverSlot === slot ? 1.7 : 1;
-      node.opacity += (node.targetOpacity - node.opacity) * 0.12;
-      node.glow += (node.baseGlow * boost - node.glow) * 0.12;
+      const boost = this.built && slot.key === selected ? 2.2 : this.hoverSlot === slot ? 1.7 : 1;
+      let targetOpacity = node.targetOpacity;
+      let targetGlow = node.baseGlow * boost;
+
+      if (this.flowVisible && this.flowDim) {
+        targetOpacity = flowActive ? 1 : 0.42;
+        targetGlow = flowActive ? 2.4 : 0.5;
+      }
+
+      node.opacity += (targetOpacity - node.opacity) * 0.12;
+      node.glow += (targetGlow - node.glow) * 0.12;
       
       node.group.traverse((child) => {
         if (child instanceof THREE.Mesh) {
@@ -802,16 +948,6 @@ export class IsometricCanvasComponent implements AfterViewInit, OnDestroy {
   private updatePlatform(): void {
     this.platformSpawn = Math.min(1, this.platformSpawn + 0.035);
     this.platformGroup.scale.setScalar(0.92 + 0.08 * Math.min(easeOutBack(this.platformSpawn), 1));
-  }
-
-  private updateParticles(): void {
-    const attr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      let y = attr.getY(i) + this.particleSpeeds[i];
-      if (y > 14) y = 0;
-      attr.setY(i, y);
-    }
-    attr.needsUpdate = true;
   }
 
   private disposeObject(object: THREE.Object3D): void {

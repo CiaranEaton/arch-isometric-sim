@@ -1,3 +1,5 @@
+import { EXTRA_CATALOG } from './catalog-extra';
+
 /* ───────────────────────── Tipos ───────────────────────── */
 
 export type LayerId = 'client' | 'frontend' | 'auth' | 'backend' | 'data' | 'infra' | 'workspace';
@@ -9,17 +11,29 @@ export type StepCategory =
   | 'styling'
   | 'backend'
   | 'database'
+  | 'cache'
+  | 'queue'
+  | 'search'
   | 'auth'
+  | 'server'
   | 'devops'
-  | 'domain'
-  | 'cicd';
+  | 'containers'
+  | 'iac'
+  | 'monitoring'
+  | 'cicd'
+  | 'mobile'
+  | 'domain';
 
-export type ProjectTypeId = 'frontend' | 'backend' | 'fullstack-simple' | 'fullstack-enterprise';
+export type ProjectTypeId =
+  | 'frontend'
+  | 'backend'
+  | 'fullstack-simple'
+  | 'fullstack-enterprise'
+  | 'mobile-ios'
+  | 'mobile-android'
+  | 'mobile-cross';
 
 export type ArchitectureSelection = Record<string, string>;
-
-/** @deprecated Temporal: el canvas viejo aún lo importa. Se elimina en la fase del canvas. */
-export type NodeCategory = string;
 
 /**
  * Regla de recomendación. Se cumple si, para CADA clave de `when`, el valor actual
@@ -47,6 +61,32 @@ export interface StepOption {
   metrics?: OptionMetrics;
   bestPractices?: string[];
   analogy?: string; // <-- El campo que agregamos para la explicación simple
+}
+
+export interface FitResult {
+  score: number;
+  reason: string;
+}
+
+/**
+ * Encaje de una opción con el contexto actual (tipo de proyecto + elecciones previas).
+ * Una afinidad se cumple solo si TODAS sus claves coinciden.
+ */
+export function evaluateFit(option: StepOption, context: Record<string, string>): FitResult {
+  let score = 0;
+  let strongest: Affinity | null = null;
+
+  for (const affinity of option.affinities ?? []) {
+    const matches = Object.entries(affinity.when).every(([key, allowed]) =>
+      allowed.includes(context[key] ?? '')
+    );
+    if (!matches) continue;
+
+    score += affinity.score;
+    if (!strongest || affinity.score > strongest.score) strongest = affinity;
+  }
+
+  return { score, reason: strongest?.reason ?? '' };
 }
 
 export interface StepDef {
@@ -80,8 +120,9 @@ export interface LayerMeta {
   color: number;
 }
 
+const DEVICON_VERSION = '2.18.0';
 const icon = (name: string, variant = 'original'): string =>
-  `https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${name}/${name}-${variant}.svg`;
+  `https://cdn.jsdelivr.net/gh/devicons/devicon@${DEVICON_VERSION}/icons/${name}/${name}-${variant}.svg`;
 
 /* ───────────────────────── Pasos (títulos y capa) ───────────────────────── */
 
@@ -102,7 +143,13 @@ export const STEP_DEFS: Record<StepCategory, StepDef> = {
     layer: 'frontend',
     menuTitle: 'Frontend',
     title: 'Frontend',
-    subtitle: 'Framework cliente para construir la interfaz.'
+    subtitle: 'Framework, lenguaje o base cliente para construir la interfaz.'
+  },
+  mobile: {
+    layer: 'frontend',
+    menuTitle: 'Mobile',
+    title: 'App móvil',
+    subtitle: 'Plataforma, lenguaje y herramientas para la app del teléfono.'
   },
   styling: {
     layer: 'frontend',
@@ -122,6 +169,24 @@ export const STEP_DEFS: Record<StepCategory, StepDef> = {
     title: 'Base de datos',
     subtitle: 'Dónde viven los datos transaccionales y su modelo.'
   },
+  cache: {
+    layer: 'data',
+    menuTitle: 'Caché',
+    title: 'Caché',
+    subtitle: 'Respuestas y datos calientes para no golpear la base en cada request.'
+  },
+  queue: {
+    layer: 'backend',
+    menuTitle: 'Colas',
+    title: 'Colas y eventos',
+    subtitle: 'Trabajo asíncrono, eventos de dominio y desacople entre servicios.'
+  },
+  search: {
+    layer: 'data',
+    menuTitle: 'Búsqueda',
+    title: 'Búsqueda y analítica',
+    subtitle: 'Índices especializados para full-text, filtros y analítica.'
+  },
   auth: {
     layer: 'auth',
     menuTitle: 'Acceso',
@@ -133,6 +198,30 @@ export const STEP_DEFS: Record<StepCategory, StepDef> = {
     menuTitle: 'Deploy',
     title: 'Despliegue e infraestructura',
     subtitle: 'Dónde y cómo corre tu proyecto en producción.'
+  },
+  server: {
+    layer: 'infra',
+    menuTitle: 'Servidor',
+    title: 'Servidor web / proxy',
+    subtitle: 'Quién recibe el tráfico, termina TLS y deriva a los servicios.'
+  },
+  containers: {
+    layer: 'infra',
+    menuTitle: 'Contenedores',
+    title: 'Contenedores y orquestación',
+    subtitle: 'Cómo se empaquetan y escalan los servicios.'
+  },
+  iac: {
+    layer: 'infra',
+    menuTitle: 'IaC',
+    title: 'Infraestructura como código',
+    subtitle: 'Cómo se versiona y reproduce la infraestructura.'
+  },
+  monitoring: {
+    layer: 'infra',
+    menuTitle: 'Monitoreo',
+    title: 'Monitoreo y observabilidad',
+    subtitle: 'Métricas, logs, trazas y alertas para operar con confianza.'
   },
   domain: {
     layer: 'infra',
@@ -150,13 +239,13 @@ export const STEP_DEFS: Record<StepCategory, StepDef> = {
 
 /* ───────────────────────── Catálogo de opciones ───────────────────────── */
 
-const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
+const BASE_CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
   /* — Estructura — */
   nx_monorepo: {
     name: 'Monorepo con Nx',
     description: 'Apps y librerías en un solo repositorio, con grafo de dependencias, caché de builds y ejecución solo de lo afectado.',
     tags: ['Nx', 'Libs compartidas', 'Affected builds'],
-    iconUrl: icon('nx'),
+    iconUrl: 'https://cdn.simpleicons.org/nx/FFFFFF',
     analogy: 'El plano maestro de la fábrica. Todo (tuberías, cables, áreas) está en un solo lugar, conectado y optimizado para no repetir trabajo.',
     affinities: [
       { when: { route: ['fullstack-enterprise'] }, score: 2, reason: 'Comparte tipos y contratos entre frontend y backend sin duplicarlos.' }
@@ -195,21 +284,21 @@ const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
     ]
   },
   react: {
-    name: 'React / Next.js',
-    description: 'Biblioteca de componentes con el ecosistema más grande; Next.js añade routing y SSR.',
-    tags: ['React', 'Next.js', 'JSX'],
+    name: 'React',
+    description: 'Biblioteca de componentes con el ecosistema más grande; elegí Next.js aparte si querés SSR.',
+    tags: ['React', 'JSX', 'Hooks'],
     iconUrl: icon('react'),
     analogy: 'La recepción de la fábrica. Muy flexible, llena de accesorios y la más popular, para que el cliente pida lo que sea.',
     metrics: { complexity: 'Media', scalability: 'Excelente', cost: 'Gratis' },
-    bestPractices: ['Mantén los componentes pequeños.', 'Usa hooks con cuidado.', 'Aprovecha el SSR de Next.'],
+    bestPractices: ['Mantén los componentes pequeños.', 'Usa hooks con cuidado.', 'Añade SSR con Next.js si hace falta.'],
     affinities: [
       { when: { route: ['frontend', 'fullstack-simple'] }, score: 2, reason: 'Ecosistema más amplio y la mayor cantidad de documentación y librerías.' },
       { when: { system: ['turborepo'] }, score: 1, reason: 'Encaja con Turborepo, muy usado en proyectos React/Next.' }
     ]
   },
   vue: {
-    name: 'Vue / Nuxt',
-    description: 'Sintaxis clara y curva de aprendizaje suave; Nuxt aporta routing y SSR.',
+    name: 'Vue',
+    description: 'Sintaxis clara y curva de aprendizaje suave; añadí Nuxt aparte si querés routing y SSR.',
     tags: ['Vue 3', 'Vite', 'Pinia'],
     iconUrl: icon('vuejs'),
     analogy: 'La recepción de la fábrica. Fácil de aprender, ordenada y perfecta si quieres arrancar rápido sin tanta configuración.',
@@ -342,7 +431,7 @@ const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
     name: 'AWS Cognito',
     description: 'Servicio gestionado con OAuth2, MFA y federación SAML/OIDC.',
     tags: ['AWS', 'OAuth2', 'MFA'],
-    iconUrl: icon('amazonwebservices', 'original-wordmark'),
+    iconUrl: icon('amazonwebservices', 'plain'),
     analogy: 'Una empresa de seguridad externa (AWS). Muy profesional, con verificación en dos pasos y radares.',
     metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Pago por uso' },
     bestPractices: ['Habilita MFA obligatorio.', 'Usa grupos para permisos.'],
@@ -484,7 +573,7 @@ const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
     name: 'AWS ECS / Fargate',
     description: 'Contenedores gestionados en AWS sin operar un clúster de Kubernetes.',
     tags: ['AWS', 'Fargate', 'Contenedores'],
-    iconUrl: icon('amazonwebservices', 'original-wordmark'),
+    iconUrl: icon('amazonwebservices', 'plain'),
     analogy: 'Tus contenedores de carga en una flota logística enorme (AWS). No manejas el barco, pero usas sus puertos.',
     metrics: { complexity: 'Alta', scalability: 'Muy Alta', cost: 'Pago por uso' },
     affinities: [
@@ -522,7 +611,7 @@ const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
     name: 'AWS Route 53',
     description: 'DNS gestionado de AWS con health checks y enrutamiento por latencia o región.',
     tags: ['AWS', 'DNS', 'Health checks'],
-    iconUrl: icon('amazonwebservices', 'original-wordmark'),
+    iconUrl: icon('amazonwebservices', 'plain'),
     analogy: 'Un semáforo inteligente de AWS. Si una calle (servidor) se bloquea, envía todo el tráfico por otra ruta al instante.',
     metrics: { complexity: 'Media', scalability: 'Muy Alta', cost: 'Pago por uso' },
     affinities: [
@@ -534,7 +623,7 @@ const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
     name: 'Registrador (Namecheap / Porkbun)',
     description: 'Registro de dominio independiente del hosting; apuntas el DNS donde prefieras.',
     tags: ['Registro', 'Sin atarte al hosting', 'DNS externo'],
-    iconUrl: icon('namecheap'),
+    iconUrl: 'https://cdn.simpleicons.org/namecheap/FFFFFF',
     analogy: 'Comprar solo las escrituras de la tierra. Luego decides tú quién construye y quién vigila.',
     metrics: { complexity: 'Baja', scalability: 'Media', cost: 'Bajo' }
   },
@@ -563,6 +652,11 @@ const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
   }
 };
 
+const CATALOG_DATA: Record<string, Omit<StepOption, 'id'>> = {
+  ...BASE_CATALOG_DATA,
+  ...EXTRA_CATALOG
+};
+
 export const OPTION_CATALOG: Record<string, StepOption> = Object.fromEntries(
   Object.entries(CATALOG_DATA).map(([id, option]) => [id, { id, ...option }])
 );
@@ -577,24 +671,63 @@ export const ROUTES: ProjectRoute[] = [
     tags: ['SPA / sitio', 'Hosting estático', 'Sin backend'],
     iconUrl: icon('html5'),
     steps: [
-      { category: 'frontend', options: ['react', 'vue', 'angular'] },
-      { category: 'styling', options: ['tailwind', 'component_lib', 'css_scss'] },
-      { category: 'devops', options: ['vercel', 'netlify', 'cloudflare_pages', 'static_pages'] },
-      { category: 'domain', options: ['cloudflare_dns', 'hostinger_domains', 'registrar'] }
+      {
+        category: 'frontend',
+        options: [
+          'react', 'vue', 'angular', 'nextjs', 'nuxt', 'svelte', 'astro', 'threejs',
+          'html_css_js', 'php_frontend', 'java_frontend', 'blazor', 'htmx'
+        ]
+      },
+      {
+        category: 'styling',
+        options: ['tailwind', 'component_lib', 'css_scss', 'bootstrap', 'material_ui', 'chakra_ui', 'shadcn_ui', 'ant_design']
+      },
+      {
+        category: 'devops',
+        options: [
+          'vercel', 'netlify', 'cloudflare_pages', 'static_pages', 'render', 'fly_io',
+          'aws', 'azure', 'gcp', 'digitalocean', 'heroku', 'railway', 'coolify',
+          'hostinger_vps', 'docker_compose', 'docker_k8s', 'aws_ecs', 'openshift'
+        ]
+      },
+      { category: 'domain', options: ['cloudflare_dns', 'hostinger_domains', 'registrar', 'route53'] }
     ]
   },
   {
     id: 'backend',
     name: 'Solo Backend',
-    description: 'API o servicio sin interfaz: endpoints, datos y autenticación listos para que otros clientes los consuman.',
+    description: 'API o servicio sin interfaz: endpoints, datos, caché, colas y autenticación para que otros clientes los consuman.',
     tags: ['API REST', 'Datos', 'Auth'],
     iconUrl: icon('nodejs'),
     steps: [
-      { category: 'backend', options: ['nestjs', 'express', 'fastapi'] },
-      { category: 'database', options: ['postgres_managed', 'supabase_postgres', 'mongodb'] },
-      { category: 'auth', options: ['jwt_custom', 'auth0', 'cognito', 'supabase_auth'] },
-      { category: 'devops', options: ['railway', 'coolify', 'hostinger_vps', 'docker_compose', 'docker_k8s'] },
-      { category: 'domain', options: ['cloudflare_dns', 'route53', 'hostinger_domains', 'registrar'] }
+      {
+        category: 'backend',
+        options: [
+          'nestjs', 'express', 'fastapi', 'fastify', 'django', 'flask', 'spring_boot',
+          'rails', 'laravel', 'aspnet', 'gin', 'axum', 'symfony'
+        ]
+      },
+      {
+        category: 'database',
+        options: [
+          'postgres_managed', 'supabase_postgres', 'mongodb', 'mysql', 'sqlserver',
+          'oracle', 'sqlite', 'couchdb', 'cassandra', 'neo4j', 'arangodb', 'dynamodb',
+          'firebase_firestore', 'planetscale'
+        ]
+      },
+      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'no_cache'] },
+      { category: 'queue', options: ['rabbitmq', 'kafka', 'sqs', 'zeromq', 'nats', 'redis_streams', 'no_queue'] },
+      { category: 'auth', options: ['jwt_custom', 'auth0', 'cognito', 'supabase_auth', 'keycloak', 'firebase_auth', 'clerk', 'oauth2'] },
+      { category: 'server', options: ['nginx_server', 'apache_server', 'caddy', 'traefik', 'cloud_lb', 'no_server'] },
+      {
+        category: 'devops',
+        options: [
+          'railway', 'coolify', 'hostinger_vps', 'docker_compose', 'docker_k8s',
+          'render', 'fly_io', 'aws', 'azure', 'gcp', 'digitalocean', 'heroku',
+          'openshift', 'aws_ecs'
+        ]
+      },
+      { category: 'cicd', options: ['github_actions', 'gitlab_ci', 'jenkins', 'circleci', 'azure_devops', 'bitbucket_pipelines', 'no_cicd'] }
     ]
   },
   {
@@ -604,12 +737,38 @@ export const ROUTES: ProjectRoute[] = [
     tags: ['MVP', 'TypeScript', 'Pocas piezas'],
     iconUrl: icon('typescript'),
     steps: [
-      { category: 'frontend', options: ['react', 'vue', 'angular'] },
-      { category: 'backend', options: ['express', 'nestjs'] },
-      { category: 'database', options: ['supabase_postgres', 'mongodb', 'postgres_managed'] },
-      { category: 'auth', options: ['supabase_auth', 'auth0', 'jwt_custom'] },
-      { category: 'devops', options: ['vercel', 'railway', 'cloudflare_pages', 'coolify', 'hostinger_vps'] },
-      { category: 'domain', options: ['cloudflare_dns', 'hostinger_domains', 'registrar'] }
+      {
+        category: 'frontend',
+        options: [
+          'react', 'vue', 'angular', 'nextjs', 'nuxt', 'svelte', 'astro', 'threejs',
+          'html_css_js', 'php_frontend', 'java_frontend', 'blazor', 'htmx'
+        ]
+      },
+      {
+        category: 'backend',
+        options: [
+          'express', 'nestjs', 'fastapi', 'fastify', 'django', 'flask', 'spring_boot',
+          'rails', 'laravel', 'aspnet', 'gin', 'axum', 'symfony'
+        ]
+      },
+      {
+        category: 'database',
+        options: [
+          'supabase_postgres', 'mongodb', 'postgres_managed', 'mysql', 'sqlserver',
+          'oracle', 'sqlite', 'couchdb', 'cassandra', 'neo4j', 'arangodb', 'dynamodb',
+          'firebase_firestore', 'planetscale'
+        ]
+      },
+      { category: 'auth', options: ['supabase_auth', 'auth0', 'jwt_custom', 'cognito', 'keycloak', 'firebase_auth', 'clerk', 'oauth2'] },
+      {
+        category: 'devops',
+        options: [
+          'vercel', 'railway', 'cloudflare_pages', 'coolify', 'hostinger_vps',
+          'render', 'fly_io', 'aws', 'azure', 'gcp', 'digitalocean', 'heroku',
+          'docker_compose', 'docker_k8s', 'aws_ecs', 'openshift', 'netlify', 'static_pages'
+        ]
+      },
+      { category: 'domain', options: ['cloudflare_dns', 'hostinger_domains', 'registrar', 'route53'] }
     ]
   },
   {
@@ -620,13 +779,154 @@ export const ROUTES: ProjectRoute[] = [
     iconUrl: icon('kubernetes'),
     steps: [
       { category: 'system', options: ['nx_monorepo', 'turborepo', 'polyrepo'] },
-      { category: 'frontend', options: ['angular', 'react'] },
-      { category: 'backend', options: ['nestjs', 'express', 'fastapi'] },
-      { category: 'database', options: ['postgres_managed', 'supabase_postgres', 'mongodb'] },
-      { category: 'auth', options: ['cognito', 'auth0', 'supabase_auth'] },
-      { category: 'devops', options: ['docker_k8s', 'aws_ecs', 'docker_compose', 'coolify'] },
-      { category: 'domain', options: ['cloudflare_dns', 'route53', 'registrar'] },
-      { category: 'cicd', options: ['github_actions', 'gitlab_ci'] }
+      {
+        category: 'frontend',
+        options: [
+          'angular', 'react', 'nextjs', 'vue', 'nuxt', 'svelte', 'astro', 'threejs',
+          'html_css_js', 'php_frontend', 'java_frontend', 'blazor', 'htmx'
+        ]
+      },
+      {
+        category: 'backend',
+        options: [
+          'nestjs', 'express', 'fastapi', 'fastify', 'django', 'flask', 'spring_boot',
+          'rails', 'laravel', 'aspnet', 'gin', 'axum', 'symfony'
+        ]
+      },
+      {
+        category: 'database',
+        options: [
+          'postgres_managed', 'supabase_postgres', 'mongodb', 'mysql', 'sqlserver',
+          'oracle', 'sqlite', 'couchdb', 'cassandra', 'neo4j', 'arangodb', 'dynamodb',
+          'firebase_firestore', 'planetscale'
+        ]
+      },
+      { category: 'cache', options: ['redis', 'memcached', 'varnish', 'cdn_cache', 'no_cache'] },
+      { category: 'queue', options: ['kafka', 'rabbitmq', 'sqs', 'zeromq', 'nats', 'redis_streams', 'no_queue'] },
+      { category: 'search', options: ['elasticsearch', 'opensearch', 'meilisearch', 'algolia', 'no_search'] },
+      { category: 'auth', options: ['cognito', 'auth0', 'supabase_auth', 'jwt_custom', 'keycloak', 'firebase_auth', 'clerk', 'oauth2'] },
+      { category: 'server', options: ['nginx_server', 'apache_server', 'caddy', 'traefik', 'cloud_lb', 'no_server'] },
+      {
+        category: 'devops',
+        options: [
+          'docker_k8s', 'aws_ecs', 'docker_compose', 'coolify', 'aws', 'azure', 'gcp',
+          'openshift', 'railway', 'render', 'fly_io', 'digitalocean', 'heroku',
+          'hostinger_vps', 'vercel', 'netlify', 'cloudflare_pages'
+        ]
+      },
+      { category: 'containers', options: ['kubernetes_containers', 'docker_only', 'openshift_containers', 'nomad', 'no_containers'] },
+      { category: 'iac', options: ['terraform', 'ansible', 'chef', 'pulumi', 'cloudformation', 'no_iac'] },
+      { category: 'monitoring', options: ['prometheus_grafana', 'elk', 'datadog', 'sentry', 'cloudwatch', 'new_relic', 'no_monitoring'] },
+      { category: 'cicd', options: ['github_actions', 'gitlab_ci', 'jenkins', 'circleci', 'azure_devops', 'bitbucket_pipelines', 'no_cicd'] },
+      { category: 'domain', options: ['cloudflare_dns', 'route53', 'registrar', 'hostinger_domains'] }
+    ]
+  },
+  {
+    id: 'mobile-ios',
+    name: 'App iOS',
+    description: 'App nativa para iPhone/iPad con Swift o Objective-C, más backend, datos, auth y despliegue.',
+    tags: ['iOS', 'Swift / Xcode', 'App Store'],
+    iconUrl: icon('swift'),
+    steps: [
+      { category: 'mobile', options: ['swift_xcode', 'objectivec_xcode'] },
+      {
+        category: 'backend',
+        options: [
+          'nestjs', 'fastapi', 'express', 'fastify', 'django', 'flask', 'spring_boot',
+          'rails', 'laravel', 'aspnet', 'gin', 'axum', 'symfony'
+        ]
+      },
+      {
+        category: 'database',
+        options: [
+          'postgres_managed', 'firebase_firestore', 'supabase_postgres', 'mysql',
+          'mongodb', 'sqlserver', 'sqlite', 'couchdb', 'cassandra', 'dynamodb',
+          'neo4j', 'arangodb', 'planetscale'
+        ]
+      },
+      { category: 'auth', options: ['firebase_auth', 'auth0', 'supabase_auth', 'clerk', 'keycloak', 'jwt_custom', 'oauth2', 'cognito'] },
+      { category: 'server', options: ['no_server', 'cloud_lb', 'nginx_server', 'caddy', 'traefik', 'apache_server'] },
+      {
+        category: 'devops',
+        options: [
+          'aws', 'gcp', 'azure', 'fly_io', 'render', 'vercel', 'railway',
+          'digitalocean', 'heroku', 'docker_compose'
+        ]
+      },
+      { category: 'cicd', options: ['github_actions', 'gitlab_ci', 'jenkins', 'circleci', 'azure_devops', 'bitbucket_pipelines', 'no_cicd'] },
+      { category: 'monitoring', options: ['sentry', 'prometheus_grafana', 'datadog', 'elk', 'cloudwatch', 'new_relic', 'no_monitoring'] }
+    ]
+  },
+  {
+    id: 'mobile-android',
+    name: 'App Android',
+    description: 'App nativa para Android con Kotlin o Java, más backend, datos, auth y despliegue.',
+    tags: ['Android', 'Kotlin / Android Studio', 'Play Store'],
+    iconUrl: icon('android'),
+    steps: [
+      { category: 'mobile', options: ['kotlin_android', 'java_android'] },
+      {
+        category: 'backend',
+        options: [
+          'nestjs', 'fastapi', 'express', 'fastify', 'django', 'flask', 'spring_boot',
+          'rails', 'laravel', 'aspnet', 'gin', 'axum', 'symfony'
+        ]
+      },
+      {
+        category: 'database',
+        options: [
+          'firebase_firestore', 'postgres_managed', 'supabase_postgres', 'mysql',
+          'mongodb', 'sqlserver', 'sqlite', 'couchdb', 'cassandra', 'dynamodb',
+          'neo4j', 'arangodb', 'planetscale'
+        ]
+      },
+      { category: 'auth', options: ['firebase_auth', 'auth0', 'supabase_auth', 'clerk', 'keycloak', 'jwt_custom', 'oauth2', 'cognito'] },
+      { category: 'server', options: ['no_server', 'cloud_lb', 'nginx_server', 'caddy', 'traefik', 'apache_server'] },
+      {
+        category: 'devops',
+        options: [
+          'gcp', 'aws', 'azure', 'fly_io', 'render', 'vercel', 'railway',
+          'digitalocean', 'heroku', 'docker_compose'
+        ]
+      },
+      { category: 'cicd', options: ['github_actions', 'gitlab_ci', 'jenkins', 'circleci', 'azure_devops', 'bitbucket_pipelines', 'no_cicd'] },
+      { category: 'monitoring', options: ['sentry', 'prometheus_grafana', 'datadog', 'elk', 'cloudwatch', 'new_relic', 'no_monitoring'] }
+    ]
+  },
+  {
+    id: 'mobile-cross',
+    name: 'App multiplataforma',
+    description: 'Una sola app para iOS y Android: React Native, Flutter, Ionic, .NET MAUI o PWA, con su backend y datos.',
+    tags: ['Cross-platform', 'iOS + Android', 'Un código'],
+    iconUrl: icon('flutter'),
+    steps: [
+      { category: 'mobile', options: ['react_native', 'flutter', 'ionic', 'dotnet_maui', 'pwa'] },
+      {
+        category: 'backend',
+        options: [
+          'nestjs', 'fastapi', 'express', 'fastify', 'django', 'flask', 'spring_boot',
+          'rails', 'laravel', 'aspnet', 'gin', 'axum', 'symfony'
+        ]
+      },
+      {
+        category: 'database',
+        options: [
+          'firebase_firestore', 'postgres_managed', 'supabase_postgres', 'mysql',
+          'mongodb', 'sqlserver', 'sqlite', 'couchdb', 'cassandra', 'dynamodb',
+          'neo4j', 'arangodb', 'planetscale'
+        ]
+      },
+      { category: 'auth', options: ['firebase_auth', 'auth0', 'supabase_auth', 'clerk', 'keycloak', 'jwt_custom', 'oauth2', 'cognito'] },
+      { category: 'server', options: ['no_server', 'cloud_lb', 'nginx_server', 'caddy', 'traefik', 'apache_server'] },
+      {
+        category: 'devops',
+        options: [
+          'aws', 'gcp', 'azure', 'fly_io', 'render', 'vercel', 'railway',
+          'digitalocean', 'heroku', 'docker_compose'
+        ]
+      },
+      { category: 'cicd', options: ['github_actions', 'gitlab_ci', 'jenkins', 'circleci', 'azure_devops', 'bitbucket_pipelines', 'no_cicd'] },
+      { category: 'monitoring', options: ['sentry', 'prometheus_grafana', 'datadog', 'elk', 'cloudwatch', 'new_relic', 'no_monitoring'] }
     ]
   }
 ];
@@ -643,72 +943,28 @@ export const PROJECT_STEP: WizardStep = {
     description: route.description,
     tags: route.tags,
     iconUrl: route.iconUrl,
-    analogy: route.id === 'frontend' ? 'Solo construir la recepción, sin almacén ni línea de ensamblaje.' 
-           : route.id === 'backend' ? 'Solo el motor y el almacén, sin recepción al público.' 
+    analogy: route.id === 'frontend' ? 'Solo construir la recepción, sin almacén ni línea de ensamblaje.'
+           : route.id === 'backend' ? 'Solo el motor y el almacén, sin recepción al público.'
            : route.id === 'fullstack-simple' ? 'Una fábrica pequeña: recepción, ensamblaje y almacén básico.'
-           : 'Una fábrica corporativa completa con departamentos, robots y logística.'
+           : route.id === 'fullstack-enterprise' ? 'Una fábrica corporativa completa con departamentos, robots y logística.'
+           : route.id === 'mobile-ios' ? 'Una sucursal de bolsillo para iPhone: la app, su motor y el almacén detrás.'
+           : route.id === 'mobile-android' ? 'Una sucursal de bolsillo para Android: la app, su motor y el almacén detrás.'
+           : 'Una app que entra en dos teléfonos a la vez, con un solo plano.'
   }))
 };
 
 /* ───────────────────────── Capas (orden de la línea de ensamble) ───────────────────────── */
 
 export const LAYERS: LayerMeta[] = [
-  { id: 'client', label: 'Usuario', color: 0x94a3b8 },
+  { id: 'client', label: 'Usuario', color: 0x7dd3fc },
   { id: 'frontend', label: 'Frontend', color: 0x38bdf8 },
-  { id: 'auth', label: 'Auth / Gateway', color: 0xf59e0b },
+  { id: 'auth', label: 'Auth / Gateway', color: 0xfbbf24 },
   { id: 'backend', label: 'Backend', color: 0xa78bfa },
   { id: 'data', label: 'Datos', color: 0x34d399 },
-  { id: 'infra', label: 'Infra / Deploy', color: 0x64748b }
+  { id: 'infra', label: 'Infra / Deploy', color: 0x60a5fa }
 ];
 
 /** Color CSS (#rrggbb) de una capa; `workspace` usa el acento por defecto. */
 export const layerColor = (layer: LayerId): string =>
   '#' + (LAYERS.find(l => l.id === layer)?.color ?? 0x34d399).toString(16).padStart(6, '0');
 
-/* ───────────────────────── Visuales 3D (TEMPORAL) ───────────────────────── */
-
-export type ShapeKind = 'box' | 'octa' | 'tetra' | 'icosa' | 'dodeca' | 'cylinder' | 'cone' | 'torus';
-
-export interface OptionVisual {
-  color: number;
-  shape: ShapeKind;
-  short: string;
-}
-
-export const OPTION_VISUALS: Record<string, OptionVisual> = {
-  nx_monorepo: { color: 0x10b981, shape: 'box', short: 'NX' },
-  turborepo: { color: 0x34d399, shape: 'box', short: 'TURBOREPO' },
-  polyrepo: { color: 0xa78bfa, shape: 'box', short: 'POLYREPO' },
-  angular: { color: 0xdd0031, shape: 'box', short: 'ANGULAR' },
-  react: { color: 0x61dafb, shape: 'icosa', short: 'REACT' },
-  vue: { color: 0x42b883, shape: 'tetra', short: 'VUE' },
-  tailwind: { color: 0x38bdf8, shape: 'octa', short: 'TAILWIND' },
-  component_lib: { color: 0x7c3aed, shape: 'octa', short: 'UI KIT' },
-  css_scss: { color: 0xcd6799, shape: 'octa', short: 'SCSS' },
-  nestjs: { color: 0xe0234e, shape: 'dodeca', short: 'NESTJS' },
-  express: { color: 0x84cc16, shape: 'octa', short: 'EXPRESS' },
-  fastapi: { color: 0x009688, shape: 'dodeca', short: 'FASTAPI' },
-  supabase_postgres: { color: 0x3ecf8e, shape: 'cylinder', short: 'SUPABASE' },
-  postgres_managed: { color: 0x336791, shape: 'cylinder', short: 'POSTGRES' },
-  mongodb: { color: 0x47a248, shape: 'cone', short: 'MONGODB' },
-  supabase_auth: { color: 0x22d3ee, shape: 'octa', short: 'SUPABASE AUTH' },
-  cognito: { color: 0xff9900, shape: 'torus', short: 'COGNITO' },
-  auth0: { color: 0xeb5424, shape: 'torus', short: 'AUTH0' },
-  jwt_custom: { color: 0xfacc15, shape: 'torus', short: 'JWT' },
-  vercel: { color: 0xe2e8f0, shape: 'box', short: 'VERCEL' },
-  static_pages: { color: 0x94a3b8, shape: 'box', short: 'PAGES' },
-  railway: { color: 0xa855f7, shape: 'box', short: 'RAILWAY' },
-  docker_compose: { color: 0x2496ed, shape: 'box', short: 'COMPOSE' },
-  docker_k8s: { color: 0x2496ed, shape: 'box', short: 'DOCKER + K8S' },
-  netlify: { color: 0x00c7b7, shape: 'box', short: 'NETLIFY' },
-  cloudflare_pages: { color: 0xf38020, shape: 'box', short: 'CLOUDFLARE' },
-  coolify: { color: 0x8b5cf6, shape: 'box', short: 'COOLIFY' },
-  hostinger_vps: { color: 0x673de6, shape: 'box', short: 'HOSTINGER VPS' },
-  aws_ecs: { color: 0xff9900, shape: 'box', short: 'AWS ECS' },
-  cloudflare_dns: { color: 0xf38020, shape: 'octa', short: 'CLOUDFLARE DNS' },
-  hostinger_domains: { color: 0x673de6, shape: 'octa', short: 'HOSTINGER' },
-  route53: { color: 0x8c4fff, shape: 'octa', short: 'ROUTE 53' },
-  registrar: { color: 0x94a3b8, shape: 'octa', short: 'DOMINIO' },
-  github_actions: { color: 0x2088ff, shape: 'box', short: 'ACTIONS' },
-  gitlab_ci: { color: 0xfc6d26, shape: 'box', short: 'GITLAB CI' }
-};

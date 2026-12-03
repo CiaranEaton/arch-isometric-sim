@@ -1,40 +1,27 @@
 import { Injectable, computed, signal } from '@angular/core';
 import {
-  Affinity,
   ArchitectureSelection,
   DEFAULT_ROUTE_ID,
+  FitResult,
   OPTION_CATALOG,
   PROJECT_STEP,
   ProjectTypeId,
   ROUTES,
   STEP_DEFS,
   StepOption,
-  WizardStep
+  WizardStep,
+  evaluateFit
 } from '../models/architecture.models';
-
-/** Qué tan bien encaja una opción con el contexto actual (tipo de proyecto + elecciones previas). */
-export interface OptionFit {
-  score: number;
-  reason: string;
-}
 
 export interface ChosenItem {
   step: WizardStep;
   option: StepOption;
 }
 
-function evaluateFit(option: StepOption, context: Record<string, string>): OptionFit {
-  let score = 0;
-  let strongest: Affinity | null = null;
-
-  for (const affinity of option.affinities ?? []) {
-    const matches = Object.entries(affinity.when).every(([key, allowed]) => allowed.includes(context[key]));
-    if (!matches) continue;
-    score += affinity.score;
-    if (!strongest || affinity.score > strongest.score) strongest = affinity;
-  }
-
-  return { score, reason: strongest?.reason ?? '' };
+interface CustomOption {
+  id: string;
+  name: string;
+  category: string;
 }
 
 /**
@@ -51,6 +38,7 @@ export class ArchitectureStateService {
 
   readonly routeId = signal<ProjectTypeId>(DEFAULT_ROUTE_ID);
   readonly selection = signal<ArchitectureSelection>({});
+  readonly customOptions = signal<Record<string, CustomOption>>({});
   readonly step = signal(0);
   readonly reached = signal(0);
   readonly direction = signal<1 | -1>(1);
@@ -58,14 +46,36 @@ export class ArchitectureStateService {
 
   readonly route = computed(() => ROUTES.find(r => r.id === this.routeId()) ?? ROUTES[0]);
 
-  readonly steps = computed<WizardStep[]>(() => [
-    PROJECT_STEP,
-    ...this.route().steps.map(({ category, options }) => ({
-      ...STEP_DEFS[category],
-      category,
-      options: options.map(id => OPTION_CATALOG[id])
-    }))
-  ]);
+  readonly steps = computed<WizardStep[]>(() => {
+    const custom = this.customOptions();
+    return [
+      PROJECT_STEP,
+      ...this.route().steps.map(({ category, options }) => {
+        const baseOptions = options.map(id => OPTION_CATALOG[id]);
+        const customOpt = custom[category];
+        const withCustom = customOpt
+          ? [...baseOptions, this.makeCustomOption(customOpt)]
+          : baseOptions;
+        return {
+          ...STEP_DEFS[category],
+          category,
+          options: withCustom
+        };
+      })
+    ];
+  });
+
+  private makeCustomOption(c: CustomOption): StepOption {
+    return {
+      id: c.id,
+      name: c.name,
+      description: 'Tecnología personalizada',
+      tags: ['Personalizada'],
+      iconUrl: 'https://cdn.simpleicons.org/adguard/FFFFFF',
+      analogy: 'Tu propia elección fuera del catálogo.',
+      metrics: { complexity: 'Media', scalability: 'Depende de ti', cost: 'Variable' }
+    };
+  }
 
   readonly activeStep = computed(() => this.steps()[this.step()]);
   readonly isLastStep = computed(() => this.step() === this.steps().length - 1);
@@ -76,12 +86,10 @@ export class ArchitectureStateService {
     return step.category === 'project' ? this.routeId() : (this.selection()[step.category] ?? '');
   });
 
-  /** Alias para el canvas 3D, que lo usa como "preview" del paso activo. */
-  readonly highlightedId = computed(() => this.selectedId());
-
   readonly selectedOption = computed<StepOption>(() => {
     const options = this.activeStep().options;
-    return options.find(o => o.id === this.selectedId()) ?? options[0];
+    const id = this.selectedId();
+    return options.find(o => o.id === id) ?? options[0];
   });
 
   /* ───────────── Recomendaciones dinámicas ───────────── */
@@ -92,14 +100,19 @@ export class ArchitectureStateService {
   }));
 
   /** Encaje de cada opción del paso activo, calculado con las `affinities` del catálogo. */
-  readonly fits = computed<Record<string, OptionFit>>(() => {
+  readonly fits = computed<Record<string, FitResult>>(() => {
     const context = this.context();
-    const result: Record<string, OptionFit> = {};
+    const result: Record<string, FitResult> = {};
     for (const option of this.activeStep().options) {
       result[option.id] = evaluateFit(option, context);
     }
     return result;
   });
+
+  /** Motivo de encaje de cualquier opción (no solo las del paso activo). */
+  reasonFor(option: StepOption): string {
+    return evaluateFit(option, this.context()).reason;
+  }
 
   /** Solo hay recomendada si una opción supera claramente a las demás (el paso 0 nunca recomienda). */
   readonly recommendedId = computed<string | null>(() => {
@@ -113,17 +126,16 @@ export class ArchitectureStateService {
   /** Elecciones confirmadas, en el orden del flujo (sin el paso 0). */
   readonly chosen = computed<ChosenItem[]>(() => {
     const selection = this.selection();
+    const custom = this.customOptions();
     return this.steps()
       .slice(1)
       .flatMap(step => {
-        const option = step.options.find(o => o.id === selection[step.category]);
+        const selectedId = selection[step.category];
+        if (!selectedId) return [];
+        const option = step.options.find(o => o.id === selectedId);
         return option ? [{ step, option }] : [];
       });
   });
-
-  chosenOption(category: string): StepOption | undefined {
-    return this.chosen().find(c => c.step.category === category)?.option;
-  }
 
   /* ───────────── Acciones ───────────── */
 
@@ -136,10 +148,27 @@ export class ArchitectureStateService {
       // Otra ruta = otros pasos y opciones: se descarta lo anterior.
       this.routeId.set(id as ProjectTypeId);
       this.selection.set({});
+      this.customOptions.set({});
       this.reached.set(0);
+      this.step.set(0);
+      this.isBuilt.set(false);
+    } else if (id.startsWith('custom_')) {
+      // Ya existe la custom option, solo seleccionar
+      this.selection.update(s => ({ ...s, [step.category]: id }));
     } else {
       this.selection.update(s => ({ ...s, [step.category]: id }));
     }
+  }
+
+  /** Selecciona una tecnología personalizada: pide nombre y la guarda. */
+  async selectCustom(category: string): Promise<void> {
+    const name = prompt(`Nombre de tu tecnología para ${category}:`);
+    if (!name?.trim()) return;
+    const id = `custom_${category}_${Date.now()}`;
+    const custom = this.customOptions();
+    custom[category] = { id, name: name.trim(), category };
+    this.customOptions.set({ ...custom });
+    this.selection.update(s => ({ ...s, [category]: id }));
   }
 
   /** Avanza al siguiente paso; en el último, muestra el resultado final. */
@@ -177,14 +206,37 @@ export class ArchitectureStateService {
     this.enterStep(0);
   }
 
+  /**
+   * Loads a complete, valid stack without walking the wizard.
+   * Used by the guide when a chapter opens the map with an example.
+   */
+  buildPreset(routeId: ProjectTypeId, selection: ArchitectureSelection): void {
+    const route = ROUTES.find(item => item.id === routeId) ?? ROUTES[0];
+    this.routeId.set(route.id);
+
+    const next: ArchitectureSelection = {};
+    for (const step of route.steps) {
+      const requested = selection[step.category];
+      next[step.category] = requested && step.options.includes(requested) ? requested : step.options[0];
+    }
+
+    this.selection.set(next);
+    this.direction.set(1);
+    this.isBuilt.set(true);
+    const last = this.steps().length - 1;
+    this.step.set(last);
+    this.reached.set(last);
+  }
+
   private enterStep(index: number): void {
     this.step.set(index);
     this.reached.update(r => Math.max(r, index));
 
     const step = this.steps()[index];
     if (step.category !== 'project' && !this.selection()[step.category]) {
-      const pick = this.recommendedId() ?? step.options[0].id;
-      this.selection.update(s => ({ ...s, [step.category]: pick }));
+      const fallback = step.options[0]?.id;
+      const pick = this.recommendedId() ?? fallback;
+      if (pick) this.selection.update(s => ({ ...s, [step.category]: pick }));
     }
   }
 }

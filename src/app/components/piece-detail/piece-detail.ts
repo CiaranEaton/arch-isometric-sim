@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, HostListener, computed, inject } from '@angular/core';
-import { Affinity, LAYERS, StepOption, layerColor } from '../../models/architecture.models';
+import { LAYERS, layerColor } from '../../models/architecture.models';
 import { ArchitectureStateService } from '../../services/architecture-state.service';
 import { PieceDetailService } from '../../services/piece-detail.service';
 
@@ -38,6 +38,14 @@ import { PieceDetailService } from '../../services/piece-detail.service';
 
         <!-- Descripción -->
         <p class="text-sm leading-relaxed text-slate-300">{{ v.option.description }}</p>
+
+        <!-- Analogía -->
+        @if (v.option.analogy) {
+          <section class="rounded-xl border border-white/10 bg-white/5 p-3">
+            <h3 class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">En simple</h3>
+            <p class="text-sm leading-relaxed text-slate-300">{{ v.option.analogy }}</p>
+          </section>
+        }
 
         <!-- Tags -->
         <ul class="flex flex-wrap gap-1.5" aria-label="Características">
@@ -121,7 +129,7 @@ export class PieceDetailComponent {
       option: item.option,
       color: layerColor(item.step.layer),
       layerLabel: item.step.layer === 'workspace' ? 'Estructura' : (LAYERS.find(l => l.id === item.step.layer)?.label ?? ''),
-      reason: this.reasonFor(item.option),
+      reason: this.state.reasonFor(item.option),
       alternatives: item.step.options.filter(o => o.id !== item.option.id).map(o => o.name)
     };
   });
@@ -129,16 +137,5 @@ export class PieceDetailComponent {
   @HostListener('window:keydown.escape')
   protected onEscape(): void {
     this.detail.close();
-  }
-
-  private reasonFor(option: StepOption): string {
-    const context: Record<string, string> = { route: this.state.routeId(), ...this.state.selection() };
-    let best: Affinity | null = null;
-
-    for (const affinity of option.affinities ?? []) {
-      const matches = Object.entries(affinity.when).every(([key, allowed]) => allowed.includes(context[key]));
-      if (matches && (!best || affinity.score > best.score)) best = affinity;
-    }
-    return best?.reason ?? '';
   }
 }

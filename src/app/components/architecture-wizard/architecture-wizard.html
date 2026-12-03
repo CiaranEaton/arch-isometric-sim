@@ -12,10 +12,10 @@
             class="sb-step"
             [class.is-done]="i < state.step()"
             [class.is-current]="i === state.step()"
-            [disabled]="i > state.step()"
+            [disabled]="i > state.reached()"
             [attr.aria-current]="i === state.step() ? 'step' : null"
             [style.--layer]="layerColor(step.layer)"
-            (click)="i < state.step() && state.step.set(i)"
+            (click)="state.goToStep(i)"
           >
             <span class="sb-step-num">{{ i + 1 }}</span>
             <span class="sb-step-name">{{ step.menuTitle }}</span>
@@ -26,7 +26,7 @@
   </div>
 
   <!-- Cuerpo (Título y Opciones) -->
-  <div class="sb-body">
+  <div class="sb-body" [class.from-left]="state.direction() === -1">
     <div class="sb-head">
       <h2 class="sb-title">{{ state.activeStep().title }}</h2>
       <p class="sb-subtitle">{{ state.activeStep().subtitle }}</p>
@@ -41,26 +41,28 @@
           class="sb-option"
           [class.is-selected]="state.selectedId() === option.id"
           [attr.aria-checked]="state.selectedId() === option.id"
-          tabindex="0"
+          [attr.tabindex]="state.selectedId() === option.id ? 0 : -1"
           (click)="state.select(option.id)"
         >
           <span class="sb-option-icon">
             <img [src]="option.iconUrl" (error)="onIconError($event)" alt="" />
           </span>
           <span class="sb-option-name">{{ option.name }}</span>
+          @if (state.recommendedId() === option.id) {
+            <span class="sb-badge">Recomendado</span>
+          }
           <span class="sb-radio" aria-hidden="true"></span>
         </button>
       }
     </div>
 
     <!-- Detalle de la opción seleccionada -->
-    @if (getSelected(); as selected) {
+    @if (state.selectedOption(); as selected) {
       <div class="sb-detail">
         <div class="sb-detail-inner">
           <p class="sb-desc">{{ selected.description }}</p>
-          
-          <!-- CORREGIDO: Usando el método para calcular el reason -->
-          @if (getSelectedReason(selected); as reason) {
+
+          @if (state.fits()[selected.id]?.reason; as reason) {
             <p class="sb-reason"><strong>Por qué encaja:</strong> {{ reason }}</p>
           }
           

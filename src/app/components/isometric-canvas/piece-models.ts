@@ -6,7 +6,6 @@ export type ModelKind =
 
 export interface PieceModel {
   group: THREE.Group;
-  materials: THREE.Material[];
 }
 
 const KIND_BY_OPTION: Record<string, ModelKind> = {
@@ -65,15 +64,23 @@ function loadLogo(url: string): Promise<THREE.Texture | null> {
   return promise;
 }
 
-function addLogo(group: THREE.Group, materials: THREE.Material[], url: string | undefined, x: number, y: number, z: number, size: number): void {
+function addLogo(group: THREE.Group, url: string | undefined, x: number, y: number, z: number, size: number): void {
   if (!url) return;
   void loadLogo(url).then(texture => {
     if (!texture) return;
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0, depthWrite: false });
+    const material = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4
+    });
     const decal = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material);
     decal.position.set(x, y, z);
+    decal.renderOrder = 1;
     group.add(decal);
-    materials.push(material);
   });
 }
 
@@ -82,43 +89,29 @@ function addLogo(group: THREE.Group, materials: THREE.Material[], url: string | 
 export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): PieceModel {
   const tint = new THREE.Color(color);
   const group = new THREE.Group();
-  const materials: THREE.Material[] = [];
 
-  // Materiales base con el nuevo look físico
-  const mat = (c: THREE.ColorRepresentation, base: number, rough = 0.5, metal = 0.6): THREE.MeshPhysicalMaterial => {
+  // Materiales base con look Frutiger Aero: translúcidos, con clearcoat y brillo
+  const mat = (c: THREE.ColorRepresentation, rough = 0.18, metal = 0.25, clearcoat = 1.0): THREE.MeshPhysicalMaterial => {
+    const baseColor = new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.15);
     const m = new THREE.MeshPhysicalMaterial({
-      color: c,
+      color: baseColor,
+      emissive: baseColor.clone().multiplyScalar(0.3),
+      emissiveIntensity: 0.28,
       roughness: rough,
       metalness: metal,
-      emissive: tint,
+      clearcoat: clearcoat,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.4,
       transparent: true,
-      opacity: 0,
-      clearcoat: 0.4,
-      clearcoatRoughness: 0.2
+      opacity: 0.95
     });
-    m.userData['base'] = base;
-    materials.push(m);
     return m;
   };
 
-  const body = mat(tint.clone().multiplyScalar(0.4), 0.1); // Color oscuro principal
-  const accent = mat(tint, 0.7, 0.3, 0.7); // Color brillante
-  const dark = mat(0x070d14, 0.02, 0.7, 0.8); // Metal oscuro (casi negro)
-  const light = mat(0xe2e8f0, 0.4, 0.2, 0.5); // Luces LED
-
-  // Base universal para todos los modelos (el "pad" metálico)
-  const baseGeo = new THREE.CylinderGeometry(1.5, 1.6, 0.15, 8);
-  const baseMesh = new THREE.Mesh(baseGeo, dark);
-  baseMesh.position.y = 0.075;
-  baseMesh.receiveShadow = true;
-  group.add(baseMesh);
-  
-  // Un pequeño aro de neón alrededor de la base
-  const ringGeo = new THREE.TorusGeometry(1.55, 0.04, 8, 32);
-  const ringMesh = new THREE.Mesh(ringGeo, accent);
-  ringMesh.rotation.x = Math.PI / 2;
-  ringMesh.position.y = 0.15;
-  group.add(ringMesh);
+  const body = mat(tint);                    // Color principal
+  const accent = mat(tint.clone().lerp(new THREE.Color(0xffffff), 0.3), 0.12, 0.15, 0.9); // Acento brillante
+  const dark = mat(new THREE.Color(0x0b2530), 0.22, 0.35, 0.7); // Metal oscuro suave
+  const light = mat(new THREE.Color(0xf8fafc), 0.1, 0.1, 1.0);   // Luces blancas
 
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
     const mesh = new THREE.Mesh(geometry, material);
@@ -132,25 +125,23 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
     add(new THREE.BoxGeometry(w, h, d), m, x, y, z);
   const cyl = (rt: number, rb: number, h: number, m: THREE.Material, x: number, y: number, z: number, seg = 20): THREE.Mesh =>
     add(new THREE.CylinderGeometry(rt, rb, h, seg), m, x, y, z);
-  const logo = (x: number, y: number, z: number, size: number): void => addLogo(group, materials, logoUrl, x, y, z, size);
+  const logo = (x: number, y: number, z: number, size: number): void => addLogo(group, logoUrl, x, y, z, size);
 
-  // Ajustamos todo para que la base en Y=0 sea el pad.
+  // Sin base metálica ni aro: el canvas usa anillos de suelo. Las piezas flotan sobre Y=0.15
   switch (kind) {
     case 'user': {
       add(new THREE.CapsuleGeometry(0.5, 0.9, 4, 10), body, 0, 1.2, 0);
       add(new THREE.SphereGeometry(0.45, 12, 10), light, 0, 2.3, 0);
-      // Conexión
       cyl(0.15, 0.2, 0.5, dark, 0, 0.4, 0);
       break;
     }
 
     case 'browser': {
-      const screen = mat(tint.clone().multiplyScalar(0.6), 0.3);
+      const screen = mat(tint.clone().lerp(new THREE.Color(0x7dd3fc), 0.4), 0.1, 0.1);
       cyl(0.3, 0.4, 0.6, dark, 0, 0.45, 0, 12); // Soporte
       box(3.2, 2.2, 0.2, dark, 0, 1.9, 0); // Marco
       box(3.0, 0.3, 0.1, accent, 0, 2.8, 0.1); // Barra
       box(2.9, 1.6, 0.1, screen, 0, 1.8, 0.12); // Pantalla
-      // LEDs indicadores
       [-1.2, -0.95, -0.7].forEach(x => add(new THREE.SphereGeometry(0.06, 8, 6), light, x, 2.8, 0.16));
       logo(0, 1.8, 0.2, 1.2);
       break;
@@ -166,12 +157,10 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
       [0, 1, 2].forEach(i => {
         const y = 0.6 + i * 0.85;
         box(2.6, 0.75, 1.8, body, 0, y, 0);
-        box(2.4, 0.5, 0.1, dark, 0, y, 0.9); // Frente oscuro
-        // Luces LED industriales
+        box(2.4, 0.5, 0.1, dark, 0, y, 0.9); // Frente
         add(new THREE.BoxGeometry(0.15, 0.15, 0.05), accent, -0.9, y, 0.95);
         add(new THREE.BoxGeometry(0.15, 0.15, 0.05), light, -0.6, y, 0.95);
         add(new THREE.BoxGeometry(0.15, 0.15, 0.05), light, 0.8, y, 0.95);
-        // Rejillas de ventilación
         for(let j=0; j<3; j++) box(1.0, 0.05, 0.05, dark, 0.1, y+0.2 - j*0.15, 0.95);
       });
       logo(0, 2.5, 1.0, 0.8);
@@ -182,8 +171,7 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
       [0, 1, 2].forEach(i => {
         const y = 0.5 + i * 0.8;
         cyl(1.3, 1.3, 0.7, body, 0, y, 0, 24);
-        cyl(1.35, 1.35, 0.1, accent, 0, y + 0.2, 0, 24); // Anillo brillante
-        // Luces parpadeantes
+        cyl(1.35, 1.35, 0.1, accent, 0, y + 0.2, 0, 24);
         add(new THREE.SphereGeometry(0.08, 8, 8), light, 0, y - 0.2, 1.3);
       });
       break;
@@ -199,7 +187,6 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
       geometry.translate(0, 0, -0.2);
       add(geometry, body, 0, 1.6, 0);
       
-      // Núcleo de energía
       box(0.8, 0.8, 0.2, accent, 0, 1.4, 0.25);
       add(new THREE.TorusGeometry(0.3, 0.08, 8, 16, Math.PI), light, 0, 1.8, 0.25);
       break;
@@ -207,15 +194,12 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
 
     case 'container': {
       box(3.2, 2.0, 1.8, body, 0, 1.15, 0);
-      // Costillas industriales
       for (let i = 0; i < 10; i++) box(0.08, 1.7, 0.1, dark, -1.35 + i * 0.3, 1.15, 0.95);
-      box(3.4, 0.15, 2.0, dark, 0, 0.2, 0); // Base
-      box(3.4, 0.15, 2.0, accent, 0, 2.1, 0); // Techo
-      // Esquinas
+      box(3.4, 0.15, 2.0, dark, 0, 0.2, 0);
+      box(3.4, 0.15, 2.0, accent, 0, 2.1, 0);
       [-1.6, 1.6].forEach(x => box(0.15, 2.0, 0.15, accent, x, 1.15, 0.9));
-      // Logo
       box(1.4, 1.4, 0.1, dark, 0, 1.15, 1.0);
-      logo(0, 1.15, 1.05, 1.1);
+      logo(0, 1.15, 1.09, 1.1);
       break;
     }
 
@@ -225,15 +209,14 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
         [1.0, 1.6, 0.1, 0.8, body], [0, 1.5, 0.6, 0.7, body]
       ];
       puffs.forEach(([x, y, z, r, m]) => add(new THREE.IcosahedronGeometry(r, 1), m, x, y, z));
-      // Conexiones de datos
       [-0.9, 0, 0.9].forEach(x => box(0.1, 1.0, 0.1, accent, x, 0.6, 0)); 
       break;
     }
 
     case 'globe': {
-      cyl(0.2, 0.4, 0.8, dark, 0, 0.6, 0, 12); // Eje
+      cyl(0.2, 0.4, 0.8, dark, 0, 0.6, 0, 12);
       add(new THREE.IcosahedronGeometry(1.3, 2), body, 0, 2.2, 0);
-      const wire = mat(tint, 0.9);
+      const wire = mat(tint, 0.08, 0.05);
       wire.wireframe = true;
       add(new THREE.IcosahedronGeometry(1.35, 2), wire, 0, 2.2, 0);
       add(new THREE.TorusGeometry(1.8, 0.06, 8, 48), accent, 0, 2.2, 0).rotation.x = Math.PI / 2.5;
@@ -248,7 +231,7 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
         const a = (i / 8) * Math.PI * 2;
         box(0.5, 0.5, 0.6, accent, Math.cos(a) * 1.25, cy + Math.sin(a) * 1.25, 0).rotation.z = a;
       }
-      cyl(0.5, 0.5, 0.7, light, 0, cy, 0, 16).rotation.x = Math.PI / 2; // Núcleo brillante
+      cyl(0.5, 0.5, 0.7, light, 0, cy, 0, 16).rotation.x = Math.PI / 2;
       break;
     }
 
@@ -262,5 +245,5 @@ export function buildPiece(kind: ModelKind, color: number, logoUrl?: string): Pi
     }
   }
 
-  return { group, materials };
+  return { group };
 }

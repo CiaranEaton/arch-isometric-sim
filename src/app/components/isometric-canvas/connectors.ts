@@ -54,7 +54,7 @@ const structureOf = (plan: LinkPlan): string =>
   `${plan.from.position.x},${plan.from.position.z}>${plan.to.position.x},${plan.to.position.z}:${plan.protocol}`;
 
 /** Curva más industrial, con un arco más alto */
-function makeCurve(a: THREE.Vector3, b: THREE.Vector3): THREE.CatmullRomCurve3 {
+export function makeCurve(a: THREE.Vector3, b: THREE.Vector3): THREE.CatmullRomCurve3 {
   const dir = b.clone().sub(a).setY(0).normalize();
   const start = a.clone().add(dir.clone().multiplyScalar(1.4)).setY(1.6);
   const end = b.clone().sub(dir.clone().multiplyScalar(1.4)).setY(1.6);

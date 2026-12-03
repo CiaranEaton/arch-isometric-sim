@@ -5,10 +5,6 @@ import { Injectable, signal } from '@angular/core';
 export class PieceDetailService {
   readonly selected = signal<string | null>(null);
 
-  open(category: string): void {
-    this.selected.set(category);
-  }
-
   /** Clic repetido sobre la misma pieza = cerrar. */
   toggle(category: string): void {
     this.selected.update(current => (current === category ? null : category));
